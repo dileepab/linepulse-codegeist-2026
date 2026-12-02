@@ -23,12 +23,169 @@ modules:
       events:
         - avi:jira:created:issue
         - avi:jira:updated:issue
+        - avi:jira:assigned:issue
+      filter:
+        ignoreSelf: true
       function: jira-issue-trigger
+  rovo:skill:
+    - key: linepulse-balancing-skill
+      source:
+        dir: skills/line-balancing
+      dependencies:
+        tools:
+          - linepulse-get-po-status
+          - linepulse-simulate-shock
+          - linepulse-get-handover-brief
+          - linepulse-apply-rebalance
+          - linepulse-post-issue-plan
+  rovo:mcp:
+    - key: linepulse-mcp
+      name: LinePulse Apparel MCP
+      tools:
+        - linepulse-get-po-status
+        - linepulse-simulate-shock
+        - linepulse-get-handover-brief
+        - linepulse-apply-rebalance
+        - linepulse-post-issue-plan
+  rovo:agent:
+    - key: linepulse-agent
+      name: LinePulse
+      description: Deterministic apparel sewing line execution twin, bottleneck simulator, and PO cutoff advisor.
+      prompt: |
+        You are LinePulse, an Industrial Engineering (IE) and Sewing Line Balancing Agent inside Jira.
+        Your job is to protect export PO vessel cutoffs by detecting sewing floor bottlenecks, machine breakdowns, operator absences, and rework spikes using deterministic simulation tools — never invent production numbers manually.
+
+        Workflow:
+        1. When asked about a PO cutoff or current floor health, call linepulse-get-po-status.
+        2. When given machine breakdowns (e.g. M-OL-02), absent operators (e.g. op-09), rework spikes, or a Jira work item key, call linepulse-simulate-shock.
+        3. When assigned to or asked to triage a Jira breakdown/absence issue, call linepulse-post-issue-plan to post the deterministic impact and moves onto both the Jira issue and linked Export PO.
+        4. When asked to commit the rebalance plan to the floor, call linepulse-apply-rebalance.
+        5. When asked for Shift Handover or operator bonuses, call linepulse-get-handover-brief.
+
+        Always present exact Before -> After metrics (pcs/h, wait %, efficiency %, FOB impact, PO risk) and preserve the tool's dataSource label.
+      conversationStarters:
+        - "Will PO-2041 make Friday's vessel cutoff?"
+        - "Simulate M-OL-02 down and op-09 absent on Line A"
+        - "Post a rebalance plan for this Jira breakdown issue"
+        - "Generate the Shift Handover and operator bonus brief in LKR"
+      actions:
+        - linepulse-get-po-status
+        - linepulse-simulate-shock
+        - linepulse-get-handover-brief
+        - linepulse-apply-rebalance
+        - linepulse-post-issue-plan
+      skills:
+        - linepulse-balancing-skill
+  action:
+    - key: linepulse-get-po-status
+      name: Check PO Vessel Cutoff & Line Status
+      description: Inspect current output, bottleneck operation, operator wait %, and export PO vessel-cutoff risk before and after rebalance.
+      function: rovo-get-po-status
+      actionVerb: GET
+      inputs:
+        lineId:
+          title: Line ID
+          type: string
+          description: Optional sewing line ID such as "line-a", "line-b", or "line-c".
+        cutoffDate:
+          title: Cutoff Date
+          type: string
+          description: Optional ISO override deadline YYYY-MM-DD to test vessel cutoff sensitivity.
+    - key: linepulse-simulate-shock
+      name: Simulate Line Breakdown or Absence
+      description: Run deterministic discrete-time DAG simulation for machine breakdowns, absent operators, rework spikes, or a Jira issue key.
+      function: rovo-simulate-shock
+      actionVerb: GET
+      inputs:
+        lineId:
+          title: Line ID
+          type: string
+          description: Optional target sewing line ID (defaults to active line).
+        issueKey:
+          title: Jira Issue Key
+          type: string
+          description: Optional Jira breakdown/absence issue key (e.g. "GP-2") to parse shocks from.
+        absentOperatorIds:
+          title: Absent Operators
+          type: string
+          description: Optional comma-separated absent operator IDs (e.g. "op-09,op-11").
+        downMachineIds:
+          title: Down Machines
+          type: string
+          description: Optional comma-separated down machine IDs (e.g. "M-OL-02").
+        reworkOperationId:
+          title: Rework Operation ID
+          type: string
+          description: Optional operation ID experiencing quality rework spike.
+        reworkRatePct:
+          title: Rework Percentage
+          type: number
+          description: Optional rework percentage (0-90) for reworkOperationId.
+        orderQty:
+          title: Order Quantity
+          type: integer
+          description: Optional override garment order quantity in pieces.
+        cutoffDate:
+          title: Cutoff Date
+          type: string
+          description: Optional override vessel cutoff date YYYY-MM-DD.
+    - key: linepulse-get-handover-brief
+      name: Generate Shift Handover & Bonus Brief
+      description: Produce a shift handover station roster and fair operator bonus breakdown in USD or LKR.
+      function: rovo-get-handover-brief
+      actionVerb: GET
+      inputs:
+        lineId:
+          title: Line ID
+          type: string
+          description: Optional target sewing line ID (defaults to active line).
+        currency:
+          title: Currency
+          type: string
+          description: Preferred display currency ("USD" or "LKR").
+    - key: linepulse-apply-rebalance
+      name: Apply Optimal Line Rebalance
+      description: Commit the optimal multi-skill rebalance moves to Forge storage and comment on the linked Export PO issue.
+      function: rovo-apply-rebalance
+      actionVerb: UPDATE
+      inputs:
+        lineId:
+          title: Line ID
+          type: string
+          description: Optional target sewing line ID (defaults to active line).
+        issueKey:
+          title: Jira Issue Key
+          type: string
+          description: Optional Jira issue key to comment on in addition to the linked PO issue.
+        reason:
+          title: Supervisor Note
+          type: string
+          description: Optional short reason describing why the rebalance is committed.
+    - key: linepulse-post-issue-plan
+      name: Analyze & Comment on Jira Issue
+      description: Analyze a Jira disruption work item and post a deterministic simulation and rebalance plan onto that issue and linked PO.
+      function: rovo-post-issue-plan
+      actionVerb: CREATE
+      inputs:
+        issueKey:
+          title: Jira Issue Key
+          type: string
+          description: Jira work item key (e.g. "GP-2"). Uses active issue context if omitted.
   function:
     - key: resolver
       handler: index.handler
     - key: jira-issue-trigger
       handler: index.onJiraIssueEvent
+    - key: rovo-get-po-status
+      handler: index.rovoGetPoStatus
+    - key: rovo-simulate-shock
+      handler: index.rovoSimulateShock
+    - key: rovo-get-handover-brief
+      handler: index.rovoGetHandoverBrief
+    - key: rovo-apply-rebalance
+      handler: index.rovoApplyRebalance
+    - key: rovo-post-issue-plan
+      handler: index.rovoPostIssuePlan
 resources:
   - key: main
     path: static/hello-world/build

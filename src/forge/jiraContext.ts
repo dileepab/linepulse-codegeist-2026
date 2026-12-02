@@ -96,6 +96,18 @@ export async function createJiraIssue(params: {
   return (await res.json()) as { id: string; key: string };
 }
 
+/** Fetches full issue metadata + description + labels + assignee for agent/trigger inspection. */
+export async function getJiraIssue(issueKey: string): Promise<JiraIssueRecord> {
+  const res = await asApp().requestJira(
+    route`/rest/api/3/issue/${issueKey}?fields=summary,description,labels,status,project,assignee`
+  );
+  if (!res.ok) {
+    const errText = await res.text();
+    throw new Error(`Failed to fetch Jira issue ${issueKey} (${res.status}): ${errText}`);
+  }
+  return (await res.json()) as JiraIssueRecord;
+}
+
 /** Checks whether a Jira issue key still exists and is accessible. */
 export async function issueExists(issueKey: string): Promise<boolean> {
   const res = await asApp().requestJira(route`/rest/api/3/issue/${issueKey}?fields=summary`);

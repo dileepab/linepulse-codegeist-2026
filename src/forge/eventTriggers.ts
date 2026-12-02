@@ -7,7 +7,7 @@ import {
   type RebalancePlan,
   type ShockEvent,
 } from '../domain';
-import { postIssueComment } from './jiraContext';
+import { getJiraIssue, postIssueComment } from './jiraContext';
 import { computeAlertHash, parseJiraIssueToShocks } from './shockParser';
 import { loadPlantState, savePlantState, type PlantState } from './storage';
 
@@ -21,7 +21,8 @@ export interface JiraIssueEventPayload {
       description?: unknown;
       labels?: string[];
       project?: { key?: string };
-      status?: { statusCategory?: { key?: string } };
+      status?: { name?: string; statusCategory?: { key?: string } };
+      assignee?: { displayName?: string; accountId?: string } | null;
     };
   };
 }
@@ -141,9 +142,11 @@ export async function processDisruptionIssue(
 
   const hash = computeAlertHash(line, updatedShocks, state.po);
   const targetPoIssueKey = state.seeded?.poIssueKey ?? null;
-  const dedupeKey = targetPoIssueKey ?? issue.key;
+  const issueDedupeKey = `issue:${issue.key}`;
+  const poAlreadyAlerted = targetPoIssueKey ? state.lastAlertHashes[targetPoIssueKey] === hash : true;
+  const issueAlreadyAlerted = state.lastAlertHashes[issueDedupeKey] === hash;
 
-  if (state.lastAlertHashes[dedupeKey] === hash) {
+  if (issueAlreadyAlerted && poAlreadyAlerted) {
     await savePlantState(state);
     return { handled: false, state };
   }
@@ -168,14 +171,17 @@ export async function processDisruptionIssue(
   });
 
   const commentedKeys: string[] = [];
-  if (targetPoIssueKey && targetPoIssueKey !== issue.key) {
+  if (targetPoIssueKey && targetPoIssueKey !== issue.key && !poAlreadyAlerted) {
     await postIssueComment(targetPoIssueKey, commentParagraphs);
+    state.lastAlertHashes[targetPoIssueKey] = hash;
     commentedKeys.push(targetPoIssueKey);
   }
-  await postIssueComment(issue.key, commentParagraphs);
-  commentedKeys.push(issue.key);
+  if (!issueAlreadyAlerted) {
+    await postIssueComment(issue.key, commentParagraphs);
+    state.lastAlertHashes[issueDedupeKey] = hash;
+    commentedKeys.push(issue.key);
+  }
 
-  state.lastAlertHashes[dedupeKey] = hash;
   state.recentEvents.unshift({
     id: `${Date.now()}-${issue.key}`,
     atIso: new Date().toISOString(),
@@ -191,18 +197,35 @@ export async function processDisruptionIssue(
   return { handled: true, state };
 }
 
-/** Forge trigger entrypoint for avi:jira:created:issue and avi:jira:updated:issue. */
+/** Forge trigger entrypoint for avi:jira:created:issue, updated:issue, and assigned:issue. */
 export async function handleJiraIssueTrigger(event: JiraIssueEventPayload): Promise<void> {
   if (event.selfGenerated) {
     return;
   }
   const issueKey = event.issue?.key;
-  const summary = event.issue?.fields?.summary;
-  if (!issueKey || !summary) {
+  if (!issueKey) {
     return;
   }
 
-  const isDone = event.issue?.fields?.status?.statusCategory?.key === 'done';
+  let summary = event.issue?.fields?.summary;
+  let description = event.issue?.fields?.description;
+  let labels = event.issue?.fields?.labels;
+  let projectKey = event.issue?.fields?.project?.key;
+  let statusObj = event.issue?.fields?.status;
+
+  if (!summary) {
+    const fetched = await getJiraIssue(issueKey);
+    summary = fetched.fields.summary;
+    description = description ?? fetched.fields.description;
+    labels = labels ?? fetched.fields.labels;
+    statusObj = statusObj ?? fetched.fields.status;
+  }
+  if (!summary) {
+    return;
+  }
+
+  const isDone =
+    statusObj?.statusCategory?.key === 'done' || statusObj?.name?.toLowerCase() === 'done';
   const state = await loadPlantState();
   const todayDate = new Date().toISOString().slice(0, 10);
 
@@ -211,9 +234,9 @@ export async function handleJiraIssueTrigger(event: JiraIssueEventPayload): Prom
     {
       key: issueKey,
       summary,
-      description: event.issue?.fields?.description,
-      labels: event.issue?.fields?.labels,
-      projectKey: event.issue?.fields?.project?.key,
+      description,
+      labels,
+      projectKey,
       isDone,
     },
     todayDate

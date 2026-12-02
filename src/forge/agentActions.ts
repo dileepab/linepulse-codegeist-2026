@@ -1,0 +1,498 @@
+import {
+  applyShocks,
+  assessPo,
+  compareEconomics,
+  computeCapacity,
+  computeShiftEconomics,
+  rebalance,
+  toCurrency,
+  type Currency,
+  type ProductionLine,
+  type ProductionOrder,
+  type ShockEvent,
+} from '../domain';
+import { buildRiskAlertComment, processDisruptionIssue } from './eventTriggers';
+import { getJiraIssue, postIssueComment } from './jiraContext';
+import { parseJiraIssueToShocks } from './shockParser';
+import { loadPlantState, savePlantState, type PlantState } from './storage';
+
+export interface ActionRuntimeContext {
+  jira?: {
+    issueKey?: string;
+    projectKey?: string;
+  };
+}
+
+export interface ActionRequestPayload {
+  inputs?: Record<string, unknown>;
+  context?: ActionRuntimeContext;
+  [key: string]: unknown;
+}
+
+export function todayUtcDate(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function extractInputs(
+  payload: ActionRequestPayload | undefined,
+  runtimeContext?: ActionRuntimeContext
+): { inputs: Record<string, unknown>; issueKeyFromContext?: string } {
+  const raw = payload ?? {};
+  const nested =
+    raw.inputs && typeof raw.inputs === 'object' && !Array.isArray(raw.inputs)
+      ? (raw.inputs as Record<string, unknown>)
+      : raw;
+  const ctx =
+    (raw.context && typeof raw.context === 'object' ? (raw.context as ActionRuntimeContext) : undefined) ??
+    runtimeContext;
+  const issueKeyFromContext = typeof ctx?.jira?.issueKey === 'string' ? ctx.jira.issueKey.trim() : undefined;
+  return { inputs: nested, issueKeyFromContext };
+}
+
+function asTrimmedString(val: unknown): string | undefined {
+  return typeof val === 'string' && val.trim().length > 0 ? val.trim() : undefined;
+}
+
+function asPositiveNumber(val: unknown): number | undefined {
+  if (typeof val === 'number' && Number.isFinite(val) && val > 0) return val;
+  if (typeof val === 'string' && val.trim().length > 0) {
+    const parsed = Number(val);
+    if (Number.isFinite(parsed) && parsed > 0) return parsed;
+  }
+  return undefined;
+}
+
+function parseCsvIds(raw: unknown): string[] {
+  if (typeof raw !== 'string') return [];
+  return raw
+    .split(/[\s,;]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+function resolveLine(state: PlantState, lineIdInput?: string): ProductionLine {
+  const normalized = lineIdInput?.trim().toLowerCase();
+  if (normalized) {
+    const match = state.lines.find(
+      (l) => l.id.toLowerCase() === normalized || l.name.toLowerCase().includes(normalized)
+    );
+    if (match) return match;
+  }
+  return state.lines.find((l) => l.id === state.activeLineId) ?? state.lines[0]!;
+}
+
+function normalizeOperatorId(rawId: string, line: ProductionLine): string {
+  const hit = line.operators.find((op) => op.id.toLowerCase() === rawId.toLowerCase());
+  return hit ? hit.id : rawId;
+}
+
+function normalizeMachineId(rawId: string, line: ProductionLine): string {
+  const hit = line.machines.find((m) => m.id.toLowerCase() === rawId.toLowerCase());
+  return hit ? hit.id : rawId;
+}
+
+function normalizeOperationId(rawId: string, line: ProductionLine): string {
+  const hit = line.style.operations.find(
+    (op) => op.id.toLowerCase() === rawId.toLowerCase() || op.name.toLowerCase().includes(rawId.toLowerCase())
+  );
+  return hit ? hit.id : rawId;
+}
+
+function mergeShockLists(base: ShockEvent[], incoming: ShockEvent[]): ShockEvent[] {
+  const byKey = new Map<string, ShockEvent>();
+  for (const s of [...base, ...incoming]) {
+    const key =
+      s.type === 'ABSENT'
+        ? `ABSENT:${s.operatorId.toLowerCase()}`
+        : s.type === 'MACHINE_DOWN'
+          ? `DOWN:${s.machineId.toLowerCase()}`
+          : `REWORK:${s.operationId.toLowerCase()}`;
+    byKey.set(key, s);
+  }
+  return Array.from(byKey.values());
+}
+
+/** Evaluates baseline + optimal rebalance metrics without mutating KVS storage. */
+export function evaluateScenario(
+  state: PlantState,
+  options: {
+    lineId?: string;
+    shocks?: ShockEvent[];
+    poOverride?: Partial<ProductionOrder>;
+    todayDate?: string;
+  } = {}
+) {
+  const line = resolveLine(state, options.lineId);
+  const shocks = options.shocks ?? state.shocksByLine[line.id] ?? [];
+  const po: ProductionOrder = { ...state.po, ...(options.poOverride ?? {}) };
+  const today = options.todayDate ?? todayUtcDate();
+
+  const effective = applyShocks(line, shocks);
+  const capacity = computeCapacity(line, effective);
+  const plan = rebalance(line, shocks);
+  const beforeEcon = computeShiftEconomics(line, plan.before.sim, effective.presentOperatorIds, state.payroll);
+  const afterEcon = computeShiftEconomics(plan.after.line, plan.after.sim, effective.presentOperatorIds, state.payroll);
+  const econDiff = compareEconomics(beforeEcon, afterEcon);
+  const beforePoRisk = assessPo(po, plan.before.sim.outputPerHour, today);
+  const afterPoRisk = assessPo(po, plan.after.sim.outputPerHour, today);
+
+  return {
+    line,
+    shocks,
+    po,
+    today,
+    capacity,
+    plan,
+    beforeEcon,
+    afterEcon,
+    econDiff,
+    beforePoRisk,
+    afterPoRisk,
+  };
+}
+
+/**
+ * Shared mutation helper used by both the UI resolver and Rovo Agent/MCP actions
+ * to commit optimal line rebalances to Forge KVS and update Jira issues cleanly.
+ */
+export async function commitLineRebalance(
+  state: PlantState,
+  options: {
+    lineId?: string;
+    issueKey?: string;
+    reason?: string;
+    todayDate?: string;
+  } = {}
+) {
+  const targetLine = resolveLine(state, options.lineId);
+  const idx = state.lines.findIndex((l) => l.id === targetLine.id);
+  const line = state.lines[idx]!;
+  const shocks = state.shocksByLine[line.id] ?? [];
+  const today = options.todayDate ?? todayUtcDate();
+
+  const plan = rebalance(line, shocks);
+  const present = applyShocks(line, shocks).presentOperatorIds;
+  const beforeEcon = computeShiftEconomics(line, plan.before.sim, present, state.payroll);
+  const afterEcon = computeShiftEconomics(plan.after.line, plan.after.sim, present, state.payroll);
+  const econDiff = compareEconomics(beforeEcon, afterEcon);
+  const afterRisk = assessPo(state.po, plan.after.sim.outputPerHour, today);
+
+  state.lines[idx] = plan.after.line;
+  state.activeLineId = line.id;
+
+  const noteLine = options.reason ? `Reason: ${options.reason}` : undefined;
+  const moveSummary =
+    plan.moves.length > 0
+      ? plan.moves.map((m, i) => `${i + 1}. ${m.reason}`)
+      : ['Station assignment was already at optimal capacity.'];
+
+  const commentParagraphs = [
+    `[LinePulse Rebalance Applied] ${line.name} updated.`,
+    `New Output: ${plan.after.sim.outputPerHour.toFixed(1)} pcs/h (+${plan.outputGainPerHour.toFixed(1)} pcs/h) | Operator Wait: ${plan.after.sim.operatorWaitPct.toFixed(1)}% | PO Risk: ${afterRisk.status}.`,
+    `Shift Economic Gain: +${econDiff.extraPieces} pcs (+$${econDiff.extraRevenueUSD.toFixed(2)} USD FOB)`,
+    ...(noteLine ? [noteLine] : []),
+    ...moveSummary,
+  ];
+
+  const commentedIssueKeys: string[] = [];
+  const targets = Array.from(
+    new Set([state.seeded?.poIssueKey, options.issueKey?.trim()].filter((k): k is string => Boolean(k)))
+  );
+  for (const key of targets) {
+    await postIssueComment(key, commentParagraphs);
+    commentedIssueKeys.push(key);
+  }
+
+  await savePlantState(state);
+  return { state, line: plan.after.line, plan, afterRisk, econDiff, commentedIssueKeys };
+}
+
+/** Rovo/MCP Action 1: Check Export PO vessel cutoff status & current line bottlenecks. */
+export async function rovoGetPoStatus(payload?: ActionRequestPayload, context?: ActionRuntimeContext) {
+  const { inputs } = extractInputs(payload, context);
+  const state = await loadPlantState();
+  const cutoffOverride = asTrimmedString(inputs.cutoffDate);
+  const lineId = asTrimmedString(inputs.lineId);
+
+  const evalResult = evaluateScenario(state, {
+    lineId,
+    poOverride: cutoffOverride ? { cutoffDate: cutoffOverride } : undefined,
+  });
+  const remainingPieces = Math.max(0, evalResult.po.quantity - evalResult.po.completedQty);
+
+  return {
+    dataSource: evalResult.line.dataSource,
+    lineId: evalResult.line.id,
+    lineName: evalResult.line.name,
+    poId: evalResult.po.id,
+    cutoffDate: evalResult.po.cutoffDate,
+    remainingPieces,
+    activeShocks: evalResult.shocks,
+    baseline: {
+      outputPerHour: evalResult.plan.before.sim.outputPerHour,
+      shiftTotalPieces: evalResult.plan.before.sim.totalOutput,
+      operatorWaitPct: evalResult.plan.before.sim.operatorWaitPct,
+      lineEfficiencyPct: evalResult.plan.before.sim.lineEfficiencyPct,
+      bottleneckOperationId: evalResult.plan.before.sim.bottleneckOperationId,
+      poRiskStatus: evalResult.beforePoRisk.status,
+      slackHours: evalResult.beforePoRisk.slackHours,
+    },
+    withRecommendedRebalance: {
+      outputPerHour: evalResult.plan.after.sim.outputPerHour,
+      shiftTotalPieces: evalResult.plan.after.sim.totalOutput,
+      operatorWaitPct: evalResult.plan.after.sim.operatorWaitPct,
+      lineEfficiencyPct: evalResult.plan.after.sim.lineEfficiencyPct,
+      bottleneckOperationId: evalResult.plan.after.sim.bottleneckOperationId,
+      poRiskStatus: evalResult.afterPoRisk.status,
+      slackHours: evalResult.afterPoRisk.slackHours,
+      extraShiftPieces: evalResult.econDiff.extraPieces,
+      extraFobRevenueUsd: evalResult.econDiff.extraRevenueUSD,
+      recommendedMoveCount: evalResult.plan.moves.length,
+      recommendedMoves: evalResult.plan.moves.map((m) => m.reason),
+    },
+    linkedJiraIssues: state.seeded
+      ? { poIssueKey: state.seeded.poIssueKey, shockIssueKey: state.seeded.shockIssueKey }
+      : null,
+  };
+}
+
+/** Rovo/MCP Action 2: Simulate floor shocks or inspect a Jira disruption issue without mutating KVS. */
+export async function rovoSimulateShock(payload?: ActionRequestPayload, context?: ActionRuntimeContext) {
+  const { inputs, issueKeyFromContext } = extractInputs(payload, context);
+  const state = await loadPlantState();
+  const explicitIssueKey = asTrimmedString(inputs.issueKey) ?? issueKeyFromContext;
+  let targetLine = resolveLine(state, asTrimmedString(inputs.lineId));
+  let jiraParsedShocks: ShockEvent[] = [];
+
+  if (explicitIssueKey) {
+    const issue = await getJiraIssue(explicitIssueKey);
+    const parsed = parseJiraIssueToShocks(
+      {
+        summary: issue.fields.summary,
+        description: issue.fields.description,
+        labels: issue.fields.labels,
+      },
+      state.lines,
+      targetLine.id
+    );
+    targetLine = resolveLine(state, parsed.lineId);
+    jiraParsedShocks = parsed.shocks;
+  }
+
+  const manualShocks: ShockEvent[] = [];
+  for (const rawOp of parseCsvIds(inputs.absentOperatorIds)) {
+    manualShocks.push({ type: 'ABSENT', operatorId: normalizeOperatorId(rawOp, targetLine) });
+  }
+  for (const rawMach of parseCsvIds(inputs.downMachineIds)) {
+    manualShocks.push({ type: 'MACHINE_DOWN', machineId: normalizeMachineId(rawMach, targetLine) });
+  }
+  const reworkOp = asTrimmedString(inputs.reworkOperationId);
+  const reworkPct = asPositiveNumber(inputs.reworkRatePct);
+  if (reworkOp && reworkPct !== undefined) {
+    const clampedRate = Math.min(0.9, Math.max(0.01, reworkPct / 100));
+    manualShocks.push({
+      type: 'REWORK_SPIKE',
+      operationId: normalizeOperationId(reworkOp, targetLine),
+      reworkRate: clampedRate,
+    });
+  }
+
+  const baseShocks = state.shocksByLine[targetLine.id] ?? [];
+  const combinedShocks = mergeShockLists(baseShocks, [...jiraParsedShocks, ...manualShocks]);
+
+  const orderQty = asPositiveNumber(inputs.orderQty);
+  const cutoffDate = asTrimmedString(inputs.cutoffDate);
+  const evalResult = evaluateScenario(state, {
+    lineId: targetLine.id,
+    shocks: combinedShocks,
+    poOverride: {
+      ...(orderQty ? { quantity: Math.round(orderQty) } : {}),
+      ...(cutoffDate ? { cutoffDate } : {}),
+    },
+  });
+  const fx = state.payroll.fxLkrPerUsd;
+
+  return {
+    dataSource: evalResult.line.dataSource,
+    inspectedIssueKey: explicitIssueKey ?? null,
+    lineId: evalResult.line.id,
+    lineName: evalResult.line.name,
+    simulatedShocks: evalResult.shocks,
+    before: {
+      outputPerHour: evalResult.plan.before.sim.outputPerHour,
+      shiftTotalPieces: evalResult.plan.before.sim.totalOutput,
+      operatorWaitPct: evalResult.plan.before.sim.operatorWaitPct,
+      lineEfficiencyPct: evalResult.plan.before.sim.lineEfficiencyPct,
+      bottleneckOperationId: evalResult.plan.before.sim.bottleneckOperationId,
+      poRiskStatus: evalResult.beforePoRisk.status,
+      slackHours: evalResult.beforePoRisk.slackHours,
+    },
+    afterRebalance: {
+      outputPerHour: evalResult.plan.after.sim.outputPerHour,
+      shiftTotalPieces: evalResult.plan.after.sim.totalOutput,
+      operatorWaitPct: evalResult.plan.after.sim.operatorWaitPct,
+      lineEfficiencyPct: evalResult.plan.after.sim.lineEfficiencyPct,
+      bottleneckOperationId: evalResult.plan.after.sim.bottleneckOperationId,
+      poRiskStatus: evalResult.afterPoRisk.status,
+      slackHours: evalResult.afterPoRisk.slackHours,
+    },
+    economicsImpact: {
+      extraPieces: evalResult.econDiff.extraPieces,
+      extraFobRevenueUsd: evalResult.econDiff.extraRevenueUSD,
+      extraFobRevenueLkr: Number((evalResult.econDiff.extraRevenueUSD * fx).toFixed(2)),
+      extraIncentivePerOperatorLkr: evalResult.econDiff.extraIncentivePerOperatorLKR,
+    },
+    moves: evalResult.plan.moves,
+  };
+}
+
+/** Rovo/MCP Action 3: Produce Shift Handover & Fair Operator Bonus sheet in USD/LKR. */
+export async function rovoGetHandoverBrief(payload?: ActionRequestPayload, context?: ActionRuntimeContext) {
+  const { inputs } = extractInputs(payload, context);
+  const state = await loadPlantState();
+  const currencyRaw = asTrimmedString(inputs.currency)?.toUpperCase();
+  const currency: Currency = currencyRaw === 'LKR' ? 'LKR' : currencyRaw === 'USD' ? 'USD' : state.currency;
+  const evalResult = evaluateScenario(state, { lineId: asTrimmedString(inputs.lineId) });
+  const fx = state.payroll.fxLkrPerUsd;
+
+  const assignmentByOp = new Map<string, { operationName: string; machineId: string }>();
+  for (const a of evalResult.plan.after.line.assignments) {
+    const op = evalResult.plan.after.line.style.operations.find((o) => o.id === a.operationId);
+    assignmentByOp.set(a.operatorId, {
+      operationName: op?.name ?? a.operationId,
+      machineId: a.machineId,
+    });
+  }
+  const opNameById = new Map(evalResult.plan.after.line.operators.map((op) => [op.id, op.name]));
+  const toUsd = (lkr: number) => Number(toCurrency(lkr, 'USD', fx).toFixed(2));
+
+  return {
+    dataSource: evalResult.line.dataSource,
+    lineId: evalResult.line.id,
+    lineName: evalResult.line.name,
+    currency,
+    poId: evalResult.po.id,
+    cutoffDate: evalResult.po.cutoffDate,
+    poRiskAfterRebalance: evalResult.afterPoRisk.status,
+    projectedOutputPerHour: evalResult.plan.after.sim.outputPerHour,
+    operatorWaitPct: evalResult.plan.after.sim.operatorWaitPct,
+    lineEfficiencyPct: evalResult.plan.after.sim.lineEfficiencyPct,
+    shiftEconomics: {
+      unitLabourCostUsd:
+        evalResult.afterEcon.labourCostPerPieceLKR !== null
+          ? toUsd(evalResult.afterEcon.labourCostPerPieceLKR)
+          : null,
+      unitLabourCostLkr: evalResult.afterEcon.labourCostPerPieceLKR,
+      totalTeamBonusPoolUsd: toUsd(evalResult.afterEcon.teamIncentivePoolLKR),
+      totalTeamBonusPoolLkr: evalResult.afterEcon.teamIncentivePoolLKR,
+      totalWageBillUsd: toUsd(evalResult.afterEcon.labourCostLKR),
+      totalWageBillLkr: evalResult.afterEcon.labourCostLKR,
+    },
+    operatorPayAndAssignments: evalResult.afterEcon.ledger.map((row) => {
+      const assign = assignmentByOp.get(row.operatorId);
+      return {
+        operatorId: row.operatorId,
+        operatorName: opNameById.get(row.operatorId) ?? row.operatorId,
+        operationName: assign?.operationName ?? 'Unassigned',
+        machineId: assign?.machineId ?? 'None',
+        basePayUsd: toUsd(row.basePayLKR),
+        attendanceBonusUsd: toUsd(row.attendanceBonusLKR),
+        pieceBonusUsd: toUsd(row.teamBonusLKR),
+        totalPayUsd: toUsd(row.totalLKR),
+        totalPayLkr: row.totalLKR,
+      };
+    }),
+  };
+}
+
+/** Rovo/MCP Action 4: Apply optimal rebalance to Forge KVS and comment on Jira PO/trigger issues. */
+export async function rovoApplyRebalance(payload?: ActionRequestPayload, context?: ActionRuntimeContext) {
+  const { inputs, issueKeyFromContext } = extractInputs(payload, context);
+  const state = await loadPlantState();
+  const committed = await commitLineRebalance(state, {
+    lineId: asTrimmedString(inputs.lineId),
+    issueKey: asTrimmedString(inputs.issueKey) ?? issueKeyFromContext,
+    reason: asTrimmedString(inputs.reason),
+  });
+
+  return {
+    applied: true,
+    lineId: committed.line.id,
+    lineName: committed.line.name,
+    newOutputPerHour: committed.plan.after.sim.outputPerHour,
+    newOperatorWaitPct: committed.plan.after.sim.operatorWaitPct,
+    poRiskStatus: committed.afterRisk.status,
+    extraPieces: committed.econDiff.extraPieces,
+    extraFobRevenueUsd: committed.econDiff.extraRevenueUSD,
+    commentedIssueKeys: committed.commentedIssueKeys,
+    movesApplied: committed.plan.moves.length,
+  };
+}
+
+/**
+ * Rovo/MCP Action 5: Analyze a Jira disruption work item and post a deterministic risk + rebalance
+ * plan onto that issue (and linked Export PO), bypassing dedupe when explicitly requested by a user/agent.
+ */
+export async function rovoPostIssuePlan(payload?: ActionRequestPayload, context?: ActionRuntimeContext) {
+  const { inputs, issueKeyFromContext } = extractInputs(payload, context);
+  const issueKey = asTrimmedString(inputs.issueKey) ?? issueKeyFromContext;
+  if (!issueKey) {
+    throw new Error('Provide a Jira issueKey (e.g. "GP-2") or invoke this action from a Jira work item.');
+  }
+
+  const state = await loadPlantState();
+  const issue = await getJiraIssue(issueKey);
+  const today = todayUtcDate();
+  const isDone = (issue.fields.status?.name ?? '').toLowerCase() === 'done';
+
+  // Run standard trigger pipeline first; if already deduplicated by the background trigger,
+  // post a fresh explicit agent summary anyway so the assigned agent always answers on the issue.
+  const triggerResult = await processDisruptionIssue(
+    state,
+    {
+      key: issue.key,
+      summary: issue.fields.summary,
+      description: issue.fields.description,
+      labels: issue.fields.labels,
+      isDone,
+    },
+    today
+  );
+
+  if (triggerResult.handled) {
+    const latest = triggerResult.state.recentEvents[0];
+    return {
+      posted: true,
+      issueKey: issue.key,
+      poRiskStatus: latest?.poRiskStatus ?? 'UNKNOWN',
+      commentedIssueKeys: latest?.commentedIssueKeys ?? [issue.key],
+    };
+  }
+
+  const evalResult = evaluateScenario(triggerResult.state);
+  const commentLines = buildRiskAlertComment({
+    triggerIssueKey: issue.key,
+    lineName: evalResult.line.name,
+    poId: evalResult.po.id,
+    cutoffDate: evalResult.po.cutoffDate,
+    shocks: evalResult.shocks,
+    plan: evalResult.plan,
+    todayDate: today,
+    extraPieces: evalResult.econDiff.extraPieces,
+    extraRevenueUsd: evalResult.econDiff.extraRevenueUSD,
+  });
+
+  const targets = Array.from(
+    new Set([issue.key, triggerResult.state.seeded?.poIssueKey].filter((k): k is string => Boolean(k)))
+  );
+  for (const key of targets) {
+    await postIssueComment(key, commentLines);
+  }
+
+  return {
+    posted: true,
+    issueKey: issue.key,
+    poRiskStatus: evalResult.afterPoRisk.status,
+    commentedIssueKeys: targets,
+  };
+}

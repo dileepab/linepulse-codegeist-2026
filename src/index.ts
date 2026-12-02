@@ -1,74 +1,49 @@
 import Resolver from '@forge/resolver';
+import { type Currency, type ProductionLine, type ProductionOrder, type ShockEvent } from './domain';
 import {
-  applyShocks,
-  assessPo,
-  compareEconomics,
-  computeCapacity,
-  computeShiftEconomics,
-  rebalance,
-  simulateShift,
-  type Currency,
-  type ProductionLine,
-  type ProductionOrder,
-  type ShockEvent,
-} from './domain';
+  commitLineRebalance,
+  evaluateScenario,
+  rovoApplyRebalance,
+  rovoGetHandoverBrief,
+  rovoGetPoStatus,
+  rovoPostIssuePlan,
+  rovoSimulateShock,
+  todayUtcDate,
+} from './forge/agentActions';
 import { resetEnterpriseDemo, seedEnterpriseDemo } from './forge/demoSeeder';
 import { handleJiraIssueTrigger, processDisruptionIssue, type JiraIssueEventPayload } from './forge/eventTriggers';
-import { listJiraProjects, postIssueComment, searchOpenProjectIssues } from './forge/jiraContext';
+import { listJiraProjects, searchOpenProjectIssues } from './forge/jiraContext';
 import { extractAdfText } from './forge/shockParser';
 import { loadPlantState, savePlantState, type PlantState } from './forge/storage';
 
 const resolver = new Resolver();
 
-function todayUtcDate(): string {
-  return new Date().toISOString().slice(0, 10);
-}
-
 function buildDashboardPayload(state: PlantState, projects: Awaited<ReturnType<typeof listJiraProjects>>) {
-  const activeLine = state.lines.find((l) => l.id === state.activeLineId) ?? state.lines[0]!;
-  const shocks = state.shocksByLine[activeLine.id] ?? [];
-  const effective = applyShocks(activeLine, shocks);
-
-  const baselineCap = computeCapacity(activeLine, effective);
-  const baselineSim = simulateShift(activeLine, shocks);
-  const plan = rebalance(activeLine, shocks);
-
-  const beforeEcon = computeShiftEconomics(activeLine, plan.before.sim, effective.presentOperatorIds, state.payroll);
-  const afterEcon = computeShiftEconomics(
-    plan.after.line,
-    plan.after.sim,
-    effective.presentOperatorIds,
-    state.payroll
-  );
-  const econDiff = compareEconomics(beforeEcon, afterEcon);
-
-  const today = todayUtcDate();
-  const beforePoRisk = assessPo(state.po, plan.before.sim.outputPerHour, today);
-  const afterPoRisk = assessPo(state.po, plan.after.sim.outputPerHour, today);
+  const evalResult = evaluateScenario(state, { todayDate: todayUtcDate() });
 
   return {
     projects,
     selectedProjectKey: state.selectedProjectKey,
-    activeLineId: activeLine.id,
+    activeLineId: evalResult.line.id,
     currency: state.currency,
     lines: state.lines.map((l) => ({ id: l.id, name: l.name, dataSource: l.dataSource })),
-    activeLine,
-    shocks,
+    activeLine: evalResult.line,
+    shocks: evalResult.shocks,
     po: state.po,
     payroll: state.payroll,
     seeded: state.seeded,
     recentEvents: state.recentEvents,
     baseline: {
-      capacity: baselineCap,
-      sim: baselineSim,
-      economics: beforeEcon,
-      poRisk: beforePoRisk,
+      capacity: evalResult.capacity,
+      sim: evalResult.plan.before.sim,
+      economics: evalResult.beforeEcon,
+      poRisk: evalResult.beforePoRisk,
     },
     rebalancePreview: {
-      plan,
-      afterEconomics: afterEcon,
-      economicsDiff: econDiff,
-      afterPoRisk,
+      plan: evalResult.plan,
+      afterEconomics: evalResult.afterEcon,
+      economicsDiff: evalResult.econDiff,
+      afterPoRisk: evalResult.afterPoRisk,
     },
   };
 }
@@ -173,25 +148,11 @@ resolver.define<{
 
 resolver.define('applyRebalance', async () => {
   const state = await loadPlantState();
-  const idx = state.lines.findIndex((l) => l.id === state.activeLineId);
-  const line = state.lines[idx]!;
-  const shocks = state.shocksByLine[line.id] ?? [];
-
-  const plan = rebalance(line, shocks);
-  state.lines[idx] = plan.after.line;
-
-  if (state.seeded?.poIssueKey) {
-    const today = todayUtcDate();
-    const afterRisk = assessPo(state.po, plan.after.sim.outputPerHour, today);
-    await postIssueComment(state.seeded.poIssueKey, [
-      `[LinePulse Rebalance Applied] ${line.name} updated by supervisor.`,
-      `New Output: ${plan.after.sim.outputPerHour.toFixed(1)} pcs/h | Operator Wait: ${plan.after.sim.operatorWaitPct.toFixed(1)}% | PO Risk: ${afterRisk.status}.`,
-    ]);
-  }
-
-  await savePlantState(state);
+  const committed = await commitLineRebalance(state, {
+    reason: 'Applied by floor supervisor from LinePulse dashboard.',
+  });
   const projects = await listJiraProjects();
-  return buildDashboardPayload(state, projects);
+  return buildDashboardPayload(committed.state, projects);
 });
 
 resolver.define<{ projectKey?: string }>('syncJiraIssues', async ({ payload }) => {
@@ -227,3 +188,11 @@ export const handler = resolver.getDefinitions();
 export async function onJiraIssueEvent(event: JiraIssueEventPayload): Promise<void> {
   await handleJiraIssueTrigger(event);
 }
+
+export {
+  rovoGetPoStatus,
+  rovoSimulateShock,
+  rovoGetHandoverBrief,
+  rovoApplyRebalance,
+  rovoPostIssuePlan,
+};
