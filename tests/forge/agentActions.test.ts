@@ -101,6 +101,8 @@ describe('Rovo & MCP agentActions', () => {
     expect(res.dataSource).toBe('representative');
     expect(res.poId).toBe('PO-2041');
     expect(res.baseline.outputPerHour).toBeGreaterThan(80);
+    expect(res.naiveMachineSwapFix.outputPerHour).toBeGreaterThan(80);
+    expect(res.gainVsNaiveFix.extraOutputPerHour).toBe(0);
     expect(res.withRecommendedRebalance.poRiskStatus).toMatch(/AT_RISK|LATE|ON_TRACK/);
     expect(res.linkedJiraIssues?.poIssueKey).toBe('GP-1');
   });
@@ -116,6 +118,9 @@ describe('Rovo & MCP agentActions', () => {
 
     expect(res.inspectedIssueKey).toBe('GP-2');
     expect(res.before.outputPerHour).toBe(0);
+    expect(res.naiveMachineSwapFix.outputPerHour).toBeGreaterThan(50);
+    expect(res.naiveMachineSwapFix.outputPerHour).toBeLessThan(65);
+    expect(res.gainVsNaiveFix.gainPct).toBeGreaterThan(35);
     expect(res.afterRebalance.outputPerHour).toBeGreaterThan(75);
     expect(res.moves.length).toBeGreaterThan(0);
     // Simulation should remain read-only on KVS state.
@@ -225,5 +230,86 @@ describe('Rovo & MCP agentActions', () => {
     expect(mocks.comments).toHaveLength(1);
     expect(mocks.comments[0]!.paragraphs[0]).toContain('[LinePulse Shift Handover & Fair Bonus Sheet]');
     expect(mocks.comments[0]!.paragraphs.join('\n')).toContain('LKR');
+  });
+
+  it('clears issue shocks and posts Line Recovered comment when disruption transitions to Done (idempotent)', async () => {
+    await handleJiraIssueTrigger({ issue: { key: 'GP-2' } });
+    expect(mocks.getState().shocksByLine[LINE_A.id]).toHaveLength(2);
+    expect(mocks.comments.some((c) => c.paragraphs.join('\n').includes('Naive Fix (Machine Swap Only)'))).toBe(true);
+    mocks.comments.length = 0;
+
+    await handleJiraIssueTrigger({
+      issue: {
+        key: 'GP-2',
+        fields: {
+          summary: '[BREAKDOWN] Overlock M-OL-02 Down + [ABSENT] Op-09 (Line A)',
+          status: { name: 'Done', statusCategory: { key: 'done' } },
+        },
+      },
+    });
+
+    expect(mocks.getState().shocksByLine[LINE_A.id]).toEqual([]);
+    expect(mocks.comments.map((c) => c.issueKey)).toEqual(['GP-1', 'GP-2']);
+    expect(mocks.comments[0]!.paragraphs[0]).toContain('[LinePulse Line Recovered]');
+
+    // Repeat Done webhook must be a no-op with zero duplicate recovery comments.
+    const countAfterDone = mocks.comments.length;
+    await handleJiraIssueTrigger({
+      issue: {
+        key: 'GP-2',
+        fields: {
+          summary: '[BREAKDOWN] Overlock M-OL-02 Down + [ABSENT] Op-09 (Line A)',
+          status: { name: 'Done', statusCategory: { key: 'done' } },
+        },
+      },
+    });
+    expect(mocks.comments).toHaveLength(countAfterDone);
+  });
+
+  it('clears only the closed issue shocks when another disruption issue remains open', async () => {
+    mocks.jiraIssues.set('GP-3', {
+      id: '1003',
+      key: 'GP-3',
+      fields: {
+        summary: '[ABSENT] op-08 absent on Line A',
+        description: 'Operator op-08 on leave.',
+        labels: ['linepulse-absent'],
+        status: { name: 'To Do' },
+      },
+    });
+
+    await handleJiraIssueTrigger({ issue: { key: 'GP-2' } });
+    await handleJiraIssueTrigger({ issue: { key: 'GP-3' } });
+    expect(mocks.getState().shocksByLine[LINE_A.id]).toHaveLength(3);
+
+    await handleJiraIssueTrigger({
+      issue: {
+        key: 'GP-2',
+        fields: {
+          summary: '[BREAKDOWN] Overlock M-OL-02 Down + [ABSENT] Op-09 (Line A)',
+          status: { name: 'Done', statusCategory: { key: 'done' } },
+        },
+      },
+    });
+
+    expect(mocks.getState().shocksByLine[LINE_A.id]).toEqual([
+      { type: 'ABSENT', operatorId: 'op-08' },
+    ]);
+  });
+
+  it('computes Jira alert PO risk from dynamic state.po quantity rather than hardcoded 2400', async () => {
+    const s = mocks.getState();
+    s.po = {
+      ...s.po,
+      quantity: 4000,
+      completedQty: 600,
+    };
+    mocks.setState(s);
+
+    await handleJiraIssueTrigger({ issue: { key: 'GP-2' } });
+    const poCommentText = mocks.comments[0]!.paragraphs.join('\n');
+    expect(poCommentText).toContain('Naive Fix (Machine Swap Only)');
+    // 3400 pcs remaining over 3 working days (24h) at 89 pcs/h needs 38.2h -> LATE!
+    expect(poCommentText).toMatch(/After LinePulse Rebalance:.*PO Risk: LATE/);
   });
 });

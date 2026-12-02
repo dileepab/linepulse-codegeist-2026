@@ -131,9 +131,17 @@ export function evaluateScenario(
   const capacity = computeCapacity(line, effective);
   const plan = rebalance(line, shocks);
   const beforeEcon = computeShiftEconomics(line, plan.before.sim, effective.presentOperatorIds, state.payroll);
+  const naiveEcon = computeShiftEconomics(
+    plan.naiveFix.line,
+    plan.naiveFix.sim,
+    effective.presentOperatorIds,
+    state.payroll
+  );
   const afterEcon = computeShiftEconomics(plan.after.line, plan.after.sim, effective.presentOperatorIds, state.payroll);
   const econDiff = compareEconomics(beforeEcon, afterEcon);
+  const econDiffVsNaive = compareEconomics(naiveEcon, afterEcon);
   const beforePoRisk = assessPo(po, plan.before.sim.outputPerHour, today);
+  const naivePoRisk = assessPo(po, plan.naiveFix.sim.outputPerHour, today);
   const afterPoRisk = assessPo(po, plan.after.sim.outputPerHour, today);
 
   return {
@@ -144,9 +152,12 @@ export function evaluateScenario(
     capacity,
     plan,
     beforeEcon,
+    naiveEcon,
     afterEcon,
     econDiff,
+    econDiffVsNaive,
     beforePoRisk,
+    naivePoRisk,
     afterPoRisk,
   };
 }
@@ -240,6 +251,22 @@ export async function rovoGetPoStatus(payload?: ActionRequestPayload, context?: 
       poRiskStatus: evalResult.beforePoRisk.status,
       slackHours: evalResult.beforePoRisk.slackHours,
     },
+    naiveMachineSwapFix: {
+      outputPerHour: evalResult.plan.naiveFix.sim.outputPerHour,
+      shiftTotalPieces: evalResult.plan.naiveFix.sim.totalOutput,
+      operatorWaitPct: evalResult.plan.naiveFix.sim.operatorWaitPct,
+      lineEfficiencyPct: evalResult.plan.naiveFix.sim.lineEfficiencyPct,
+      bottleneckOperationId: evalResult.plan.naiveFix.sim.bottleneckOperationId,
+      poRiskStatus: evalResult.naivePoRisk.status,
+      slackHours: evalResult.naivePoRisk.slackHours,
+    },
+    gainVsNaiveFix: {
+      extraOutputPerHour: evalResult.plan.outputGainVsNaivePerHour,
+      gainPct: evalResult.plan.outputGainVsNaivePct,
+      waitPctDrop: evalResult.plan.waitPctDropVsNaive,
+      extraShiftPieces: evalResult.econDiffVsNaive.extraPieces,
+      extraFobRevenueUsd: evalResult.econDiffVsNaive.extraRevenueUSD,
+    },
     withRecommendedRebalance: {
       outputPerHour: evalResult.plan.after.sim.outputPerHour,
       shiftTotalPieces: evalResult.plan.after.sim.totalOutput,
@@ -329,6 +356,22 @@ export async function rovoSimulateShock(payload?: ActionRequestPayload, context?
       bottleneckOperationId: evalResult.plan.before.sim.bottleneckOperationId,
       poRiskStatus: evalResult.beforePoRisk.status,
       slackHours: evalResult.beforePoRisk.slackHours,
+    },
+    naiveMachineSwapFix: {
+      outputPerHour: evalResult.plan.naiveFix.sim.outputPerHour,
+      shiftTotalPieces: evalResult.plan.naiveFix.sim.totalOutput,
+      operatorWaitPct: evalResult.plan.naiveFix.sim.operatorWaitPct,
+      lineEfficiencyPct: evalResult.plan.naiveFix.sim.lineEfficiencyPct,
+      bottleneckOperationId: evalResult.plan.naiveFix.sim.bottleneckOperationId,
+      poRiskStatus: evalResult.naivePoRisk.status,
+      slackHours: evalResult.naivePoRisk.slackHours,
+    },
+    gainVsNaiveFix: {
+      extraOutputPerHour: evalResult.plan.outputGainVsNaivePerHour,
+      gainPct: evalResult.plan.outputGainVsNaivePct,
+      waitPctDrop: evalResult.plan.waitPctDropVsNaive,
+      extraShiftPieces: evalResult.econDiffVsNaive.extraPieces,
+      extraFobRevenueUsd: evalResult.econDiffVsNaive.extraRevenueUSD,
     },
     afterRebalance: {
       outputPerHour: evalResult.plan.after.sim.outputPerHour,
@@ -493,7 +536,9 @@ export async function rovoPostIssuePlan(payload?: ActionRequestPayload, context?
   const state = await loadPlantState();
   const issue = await getJiraIssue(issueKey);
   const today = todayUtcDate();
-  const isDone = (issue.fields.status?.name ?? '').toLowerCase() === 'done';
+  const isDone =
+    issue.fields.status?.statusCategory?.key === 'done' ||
+    (issue.fields.status?.name ?? '').toLowerCase() === 'done';
 
   // Run standard trigger pipeline first; if already deduplicated by the background trigger,
   // post a fresh explicit agent summary anyway so the assigned agent always answers on the issue.
@@ -523,8 +568,7 @@ export async function rovoPostIssuePlan(payload?: ActionRequestPayload, context?
   const commentLines = buildRiskAlertComment({
     triggerIssueKey: issue.key,
     lineName: evalResult.line.name,
-    poId: evalResult.po.id,
-    cutoffDate: evalResult.po.cutoffDate,
+    po: evalResult.po,
     shocks: evalResult.shocks,
     plan: evalResult.plan,
     todayDate: today,

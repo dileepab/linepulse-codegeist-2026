@@ -1,5 +1,6 @@
 // Representative crew-neck T-shirt operation breakdown; replace with real factory SMVs when available.
 
+import { addWorkingDays } from './poRisk';
 import type {
   Assignment,
   Machine,
@@ -169,6 +170,17 @@ export const DEMO_PO: ProductionOrder = {
   completedQty: 600,
   cutoffDate: '2026-12-11',
 };
+
+/**
+ * Creates a demo Export PO whose vessel cutoff stays relative to the current date
+ * (default 3 working days = 24 shift hours ahead) so judging remains realistic at any date.
+ */
+export function createDemoPo(todayDate: string, workingDaysAhead = 3): ProductionOrder {
+  return {
+    ...DEMO_PO,
+    cutoffDate: addWorkingDays(todayDate, workingDaysAhead),
+  };
+}
 
 export const PLANT_PRESET = {
   lines: [LINE_A, LINE_B, LINE_C],

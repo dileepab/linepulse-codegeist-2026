@@ -4,6 +4,8 @@ import {
   computeShiftEconomics,
   rebalance,
   applyShocks,
+  simulateShift,
+  type ProductionOrder,
   type RebalancePlan,
   type ShockEvent,
 } from '../domain';
@@ -11,10 +13,13 @@ import { getJiraIssue, postIssueComment } from './jiraContext';
 import { computeAlertHash, parseJiraIssueToShocks } from './shockParser';
 import {
   buildShockSignature,
+  ensureShockBuckets,
   isWithinCommentCooldown,
   loadPlantState,
+  recomputeLineShocks,
   recordCommentCooldown,
   savePlantState,
+  shockKey,
   type PlantState,
 } from './storage';
 
@@ -34,44 +39,11 @@ export interface JiraIssueEventPayload {
   };
 }
 
-/** Builds clear Jira comment lines summarizing simulation impact and recommended rebalance moves. */
-export function buildRiskAlertComment(params: {
-  triggerIssueKey: string;
-  lineName: string;
-  poId: string;
-  cutoffDate: string;
-  shocks: ShockEvent[];
-  plan: RebalancePlan;
-  todayDate: string;
-  extraPieces: number;
-  extraRevenueUsd: number;
-}): string[] {
-  const beforeRisk = assessPo(
-    {
-      id: params.poId,
-      styleId: params.plan.after.line.style.styleId,
-      lineId: params.plan.after.line.id,
-      quantity: 2400,
-      completedQty: 600,
-      cutoffDate: params.cutoffDate,
-    },
-    params.plan.before.sim.outputPerHour,
-    params.todayDate
-  );
-  const afterRisk = assessPo(
-    {
-      id: params.poId,
-      styleId: params.plan.after.line.style.styleId,
-      lineId: params.plan.after.line.id,
-      quantity: 2400,
-      completedQty: 600,
-      cutoffDate: params.cutoffDate,
-    },
-    params.plan.after.sim.outputPerHour,
-    params.todayDate
-  );
-
-  const shockSummary = params.shocks
+function formatShockList(shocks: ShockEvent[]): string {
+  if (shocks.length === 0) {
+    return 'None';
+  }
+  return shocks
     .map((s) =>
       s.type === 'ABSENT'
         ? `Absent: ${s.operatorId}`
@@ -80,6 +52,29 @@ export function buildRiskAlertComment(params: {
           : `Rework Spike: ${s.operationId} (${Math.round(s.reworkRate * 100)}%)`
     )
     .join(' | ');
+}
+
+/** Builds clear Jira comment lines summarizing simulation impact, naive fix benchmark, and rebalance moves. */
+export function buildRiskAlertComment(params: {
+  triggerIssueKey: string;
+  lineName: string;
+  po: ProductionOrder;
+  shocks: ShockEvent[];
+  plan: RebalancePlan;
+  todayDate: string;
+  extraPieces: number;
+  extraRevenueUsd: number;
+}): string[] {
+  const beforeRisk = assessPo(params.po, params.plan.before.sim.outputPerHour, params.todayDate);
+  const naiveRisk = assessPo(params.po, params.plan.naiveFix.sim.outputPerHour, params.todayDate);
+  const afterRisk = assessPo(params.po, params.plan.after.sim.outputPerHour, params.todayDate);
+
+  const shockSummary = formatShockList(params.shocks);
+
+  const gainVsNaiveText =
+    params.plan.outputGainVsNaivePct !== null && params.plan.outputGainVsNaivePct > 0.05
+      ? `+${params.plan.outputGainPerHour.toFixed(1)} pcs/h, +${params.plan.outputGainVsNaivePct.toFixed(0)}% vs naive fix`
+      : `+${params.plan.outputGainPerHour.toFixed(1)} pcs/h`;
 
   const topMoves =
     params.plan.moves.length > 0
@@ -89,29 +84,42 @@ export function buildRiskAlertComment(params: {
   return [
     `[LinePulse Autonomous Alert] Triggered by ${params.triggerIssueKey} on ${params.lineName}`,
     `Active Shocks: ${shockSummary}`,
-    `Before Rebalance: ${params.plan.before.sim.outputPerHour.toFixed(1)} pcs/h | Operator Wait: ${params.plan.before.sim.operatorWaitPct.toFixed(1)}% | PO Risk (${params.poId}, cutoff ${params.cutoffDate}): ${beforeRisk.status}`,
-    `After Rebalance: ${params.plan.after.sim.outputPerHour.toFixed(1)} pcs/h (+${params.plan.outputGainPerHour.toFixed(1)} pcs/h) | Operator Wait: ${params.plan.after.sim.operatorWaitPct.toFixed(1)}% (-${params.plan.waitPctDrop.toFixed(1)} pts) | PO Risk: ${afterRisk.status}`,
+    `Before Rebalance (Raw Shock): ${params.plan.before.sim.outputPerHour.toFixed(1)} pcs/h | Operator Wait: ${params.plan.before.sim.operatorWaitPct.toFixed(1)}% | PO Risk (${params.po.id}, cutoff ${params.po.cutoffDate}): ${beforeRisk.status}`,
+    `Naive Fix (Machine Swap Only): ${params.plan.naiveFix.sim.outputPerHour.toFixed(1)} pcs/h | Operator Wait: ${params.plan.naiveFix.sim.operatorWaitPct.toFixed(1)}% | PO Risk: ${naiveRisk.status}`,
+    `After LinePulse Rebalance: ${params.plan.after.sim.outputPerHour.toFixed(1)} pcs/h (${gainVsNaiveText}) | Operator Wait: ${params.plan.after.sim.operatorWaitPct.toFixed(1)}% (-${params.plan.waitPctDrop.toFixed(1)} pts) | PO Risk: ${afterRisk.status}`,
     `Shift Impact: +${params.extraPieces} pcs (+$${params.extraRevenueUsd.toFixed(2)} USD FOB value)`,
     `Recommended Floor Moves:`,
     ...topMoves,
   ];
 }
 
-function mergeShocks(existing: ShockEvent[], incoming: ShockEvent[]): ShockEvent[] {
-  const byKey = new Map<string, ShockEvent>();
-  for (const s of [...existing, ...incoming]) {
-    const key =
-      s.type === 'ABSENT'
-        ? `ABSENT:${s.operatorId}`
-        : s.type === 'MACHINE_DOWN'
-          ? `DOWN:${s.machineId}`
-          : `REWORK:${s.operationId}`;
-    byKey.set(key, s);
+/** Builds a Jira recovery comment when a disruption ticket transitions to Done. */
+export function buildRecoveryComment(params: {
+  issueKey: string;
+  lineName: string;
+  po: ProductionOrder;
+  clearedShocks: ShockEvent[];
+  remainingShocks: ShockEvent[];
+  currentOutputPerHour: number;
+  currentWaitPct: number;
+  recoveredRiskStatus: string;
+  recoveredPlan: RebalancePlan;
+}): string[] {
+  const lines = [
+    `[LinePulse Line Recovered] ${params.issueKey} marked Done on ${params.lineName}`,
+    `Cleared Shocks: ${formatShockList(params.clearedShocks)}`,
+    `Remaining Active Shocks: ${formatShockList(params.remainingShocks)}`,
+    `Current Output: ${params.currentOutputPerHour.toFixed(1)} pcs/h | Operator Wait: ${params.currentWaitPct.toFixed(1)}% | PO Risk (${params.po.id}, cutoff ${params.po.cutoffDate}): ${params.recoveredRiskStatus}`,
+  ];
+  if (params.recoveredPlan.moves.length > 0) {
+    lines.push(
+      `Recovery Rebalance Available: ${params.recoveredPlan.after.sim.outputPerHour.toFixed(1)} pcs/h after re-seating returning operators (click Apply Rebalance in LinePulse).`
+    );
   }
-  return Array.from(byKey.values());
+  return lines;
 }
 
-/** Runs simulation + rebalance for a disruption issue and posts deduplicated Jira comments. */
+/** Runs simulation + rebalance for a disruption issue, or clears shocks and posts recovery when Done. */
 export async function processDisruptionIssue(
   state: PlantState,
   issue: {
@@ -124,8 +132,75 @@ export async function processDisruptionIssue(
   },
   todayDate: string
 ): Promise<{ handled: boolean; state: PlantState }> {
+  ensureShockBuckets(state);
+
   if (issue.isDone) {
-    return { handled: false, state };
+    const affectedLineIds: string[] = [];
+    const clearedShocks: ShockEvent[] = [];
+    for (const [lineId, byIssue] of Object.entries(state.issueShocksByLine!)) {
+      const existingForIssue = byIssue[issue.key];
+      if (existingForIssue && existingForIssue.length > 0) {
+        affectedLineIds.push(lineId);
+        clearedShocks.push(...existingForIssue);
+        delete byIssue[issue.key];
+        recomputeLineShocks(state, lineId);
+      }
+    }
+
+    if (affectedLineIds.length === 0) {
+      return { handled: false, state };
+    }
+
+    const primaryLineId = affectedLineIds.includes(state.activeLineId)
+      ? state.activeLineId
+      : affectedLineIds[0]!;
+    const line = state.lines.find((l) => l.id === primaryLineId) ?? state.lines[0]!;
+    const remainingShocks = state.shocksByLine[line.id] ?? [];
+    const recoveredSim = simulateShift(line, remainingShocks);
+    const recoveredPlan = rebalance(line, remainingShocks);
+    const recoveredRisk = assessPo(state.po, recoveredSim.outputPerHour, todayDate);
+
+    const recoveryParagraphs = buildRecoveryComment({
+      issueKey: issue.key,
+      lineName: line.name,
+      po: state.po,
+      clearedShocks,
+      remainingShocks,
+      currentOutputPerHour: recoveredSim.outputPerHour,
+      currentWaitPct: recoveredSim.operatorWaitPct,
+      recoveredRiskStatus: recoveredRisk.status,
+      recoveredPlan,
+    });
+
+    const commentedKeys: string[] = [];
+    const targetPoIssueKey = state.seeded?.poIssueKey ?? null;
+    const recoverySig = `RECOVERED:${buildShockSignature(clearedShocks)}`;
+    const nowMs = Date.now();
+
+    if (targetPoIssueKey && targetPoIssueKey !== issue.key) {
+      await postIssueComment(targetPoIssueKey, recoveryParagraphs);
+      state.lastAlertHashes[targetPoIssueKey] = computeAlertHash(line, remainingShocks, state.po);
+      recordCommentCooldown(state, targetPoIssueKey, recoverySig, nowMs);
+      commentedKeys.push(targetPoIssueKey);
+    }
+    await postIssueComment(issue.key, recoveryParagraphs);
+    delete state.lastAlertHashes[`issue:${issue.key}`];
+    recordCommentCooldown(state, issue.key, recoverySig, nowMs);
+    commentedKeys.push(issue.key);
+
+    state.recentEvents.unshift({
+      id: `${Date.now()}-${issue.key}-recovered`,
+      atIso: new Date().toISOString(),
+      issueKey: issue.key,
+      summary: `[Recovered] ${issue.summary}`,
+      lineId: line.id,
+      shocksApplied: remainingShocks,
+      poRiskStatus: recoveredRisk.status,
+      commentedIssueKeys: commentedKeys,
+    });
+
+    await savePlantState(state);
+    return { handled: true, state };
   }
 
   const parsed = parseJiraIssueToShocks(
@@ -135,6 +210,17 @@ export async function processDisruptionIssue(
   );
 
   if (!parsed.isDisruption) {
+    let removedAny = false;
+    for (const [lineId, byIssue] of Object.entries(state.issueShocksByLine!)) {
+      if (byIssue[issue.key]) {
+        delete byIssue[issue.key];
+        recomputeLineShocks(state, lineId);
+        removedAny = true;
+      }
+    }
+    if (removedAny) {
+      await savePlantState(state);
+    }
     return { handled: false, state };
   }
 
@@ -143,8 +229,29 @@ export async function processDisruptionIssue(
   }
 
   const line = state.lines.find((l) => l.id === parsed.lineId) ?? state.lines[0]!;
-  const updatedShocks = mergeShocks(state.shocksByLine[line.id] ?? [], parsed.shocks);
-  state.shocksByLine[line.id] = updatedShocks;
+  for (const [otherLineId, byIssue] of Object.entries(state.issueShocksByLine!)) {
+    if (otherLineId !== line.id && byIssue[issue.key]) {
+      delete byIssue[issue.key];
+      recomputeLineShocks(state, otherLineId);
+    }
+  }
+
+  // Migrate any legacy pre-populated shocksByLine entries into manualShocksByLine before overwriting per-issue bucket.
+  const lineIssueBuckets = state.issueShocksByLine![line.id]!;
+  const lineManualBucket = state.manualShocksByLine![line.id]!;
+  if (
+    Object.keys(lineIssueBuckets).length === 0 &&
+    lineManualBucket.length === 0 &&
+    (state.shocksByLine[line.id]?.length ?? 0) > 0
+  ) {
+    const incomingKeys = new Set(parsed.shocks.map(shockKey));
+    state.manualShocksByLine![line.id] = (state.shocksByLine[line.id] ?? []).filter(
+      (s) => !incomingKeys.has(shockKey(s))
+    );
+  }
+
+  lineIssueBuckets[issue.key] = parsed.shocks;
+  const updatedShocks = recomputeLineShocks(state, line.id);
   state.activeLineId = line.id;
 
   const hash = computeAlertHash(line, updatedShocks, state.po);
@@ -175,8 +282,7 @@ export async function processDisruptionIssue(
   const commentParagraphs = buildRiskAlertComment({
     triggerIssueKey: issue.key,
     lineName: line.name,
-    poId: state.po.id,
-    cutoffDate: state.po.cutoffDate,
+    po: state.po,
     shocks: updatedShocks,
     plan,
     todayDate,

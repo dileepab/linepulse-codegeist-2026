@@ -35,6 +35,30 @@ export function workingDaysBetween(
   return count;
 }
 
+/**
+ * Advances startDate by `workingDays` working days in UTC such that
+ * `workingDaysBetween(startDate, addWorkingDays(startDate, n)) === n`.
+ */
+export function addWorkingDays(
+  startDate: string,
+  workingDays: number,
+  workDays: number[] = [1, 2, 3, 4, 5, 6]
+): string {
+  const allowed = new Set(workDays);
+  if (allowed.size === 0 || workingDays <= 0) {
+    return startDate;
+  }
+  const cur = parseUtcDate(startDate);
+  let counted = 0;
+  while (counted < workingDays) {
+    if (allowed.has(cur.getUTCDay())) {
+      counted += 1;
+    }
+    cur.setUTCDate(cur.getUTCDate() + 1);
+  }
+  return cur.toISOString().slice(0, 10);
+}
+
 /** Evaluates vessel-cutoff risk from remaining quantity, hourly output rate, and available hours. */
 export function assessPoRisk(params: {
   remainingQty: number;

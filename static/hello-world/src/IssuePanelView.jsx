@@ -51,7 +51,15 @@ export default function IssuePanelView({
           <div className="lp-kpi-value" style={{ fontSize: '18px' }}>
             {ctx.beforeOutputPerHour.toFixed(1)} → {ctx.afterOutputPerHour.toFixed(1)} pcs/h
           </div>
-          <div className="lp-kpi-sub">+{ctx.extraPieces} shift pcs</div>
+          <div className="lp-kpi-sub">
+            {ctx.naiveOutputPerHour !== undefined
+              ? `Naive swap: ${ctx.naiveOutputPerHour.toFixed(1)} pcs/h (${ctx.naivePoRisk || ''})${
+                  ctx.gainVsNaivePct !== null && ctx.gainVsNaivePct > 0.5
+                    ? ` · +${ctx.gainVsNaivePct.toFixed(0)}% vs naive`
+                    : ''
+                }`
+              : `+${ctx.extraPieces} shift pcs`}
+          </div>
         </div>
 
         <div className="lp-card">

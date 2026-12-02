@@ -59,6 +59,7 @@ function buildLayout(operations) {
 export default function DagFlowGraph({
   activeLine,
   baseline,
+  naiveFix,
   plan,
   shocks,
 }) {
@@ -68,8 +69,23 @@ export default function DagFlowGraph({
   const operations = activeLine.style.operations;
   const layout = useMemo(() => buildLayout(operations), [operations]);
 
-  const simData = mode === 'before' ? baseline.sim : plan.after.sim;
-  const lineView = mode === 'before' ? activeLine : plan.after.line;
+  const naiveCap = naiveFix ? naiveFix.capacity : plan.naiveFix.capacity;
+  const naiveSim = naiveFix ? naiveFix.sim : plan.naiveFix.sim;
+
+  const simData =
+    mode === 'before' ? baseline.sim : mode === 'naive' ? naiveSim : plan.after.sim;
+  const capObjMap =
+    mode === 'before'
+      ? baseline.capacity.perOperation
+      : mode === 'naive'
+        ? naiveCap.perOperation
+        : plan.after.capacity.perOperation;
+  const lineView =
+    mode === 'before'
+      ? activeLine
+      : mode === 'naive'
+        ? plan.naiveFix.line
+        : plan.after.line;
   const bottleneckId = simData.bottleneckOperationId;
 
   const capMap = useMemo(() => {
@@ -84,7 +100,7 @@ export default function DagFlowGraph({
         simStations.length > 0
           ? simStations.reduce((acc, s) => acc + s.pieces, 0) / (lineView.shiftMinutes / 60)
           : 0;
-      const capObj = mode === 'before' ? baseline.capacity.perOperation[op.id] : null;
+      const capObj = capObjMap ? capObjMap[op.id] : null;
       const theoreticalRate = capObj ? capObj.piecesPerHour : piecesPerHour;
       const opSim = simData.operations.find((o) => o.operationId === op.id);
       byOp[op.id] = {
@@ -93,13 +109,15 @@ export default function DagFlowGraph({
         rate: theoreticalRate,
         waitMin,
         maxQueue: opSim ? opSim.maxQueue : 0,
-        isZero: stations.length === 0 || (mode === 'before' && capObj && capObj.piecesPerHour === 0) || piecesPerHour === 0,
+        isZero:
+          stations.length === 0 ||
+          (capObj ? capObj.piecesPerHour === 0 : piecesPerHour === 0),
         isBottleneck: op.id === bottleneckId,
         isTight: targetRate > 0 && theoreticalRate > 0 && theoreticalRate <= targetRate * 1.12,
       };
     }
     return byOp;
-  }, [operations, lineView, simData, baseline, mode, bottleneckId]);
+  }, [operations, lineView, simData, capObjMap, bottleneckId]);
 
   const activeNodeId =
     selectedOpId && operations.some((o) => o.id === selectedOpId) ? selectedOpId : bottleneckId;
@@ -109,6 +127,7 @@ export default function DagFlowGraph({
 
   const hasMoves = plan.moves.length > 0;
   const effectiveAfterRate = plan.after.sim.outputPerHour;
+  const effectiveNaiveRate = naiveSim.outputPerHour;
   const effectiveBeforeRate = baseline.sim.outputPerHour;
 
   return (
@@ -120,7 +139,9 @@ export default function DagFlowGraph({
           <span className="lp-kpi-sub" style={{ marginLeft: '10px' }}>
             {mode === 'before'
               ? `Before: ${effectiveBeforeRate.toFixed(1)} pcs/h · Bottleneck: ${bottleneckId}`
-              : `After Rebalance: ${effectiveAfterRate.toFixed(1)} pcs/h · Bottleneck: ${bottleneckId}`}
+              : mode === 'naive'
+                ? `Naive Swap: ${effectiveNaiveRate.toFixed(1)} pcs/h · Bottleneck: ${bottleneckId}`
+                : `After Rebalance: ${effectiveAfterRate.toFixed(1)} pcs/h · Bottleneck: ${bottleneckId}`}
           </span>
         </div>
 
@@ -131,7 +152,14 @@ export default function DagFlowGraph({
               className={`lp-seg-btn ${mode === 'before' ? 'active' : ''}`}
               onClick={() => setMode('before')}
             >
-              Baseline ({effectiveBeforeRate.toFixed(1)} pcs/h)
+              Baseline ({effectiveBeforeRate.toFixed(1)})
+            </button>
+            <button
+              type="button"
+              className={`lp-seg-btn ${mode === 'naive' ? 'active naive' : ''}`}
+              onClick={() => setMode('naive')}
+            >
+              Naive Swap ({effectiveNaiveRate.toFixed(1)})
             </button>
             <button
               type="button"
@@ -150,7 +178,7 @@ export default function DagFlowGraph({
         <span><i className="lp-dot lp-dot-green" /> Flowing / Balanced</span>
         <span className="lp-kpi-sub">
           {shocks.length > 0 ? `${shocks.length} active floor shock(s)` : 'Nominal line conditions'}
-          {hasMoves && mode === 'before' ? ' — switch to Rebalanced to watch bottleneck recover' : ''}
+          {hasMoves && mode !== 'after' ? ' — switch to Rebalanced to watch bottleneck recover' : ''}
         </span>
       </div>
 
@@ -191,13 +219,19 @@ export default function DagFlowGraph({
               const d = `M ${x1} ${y1} C ${midX} ${y1}, ${midX} ${y2}, ${x2} ${y2}`;
               const isEdgeHot =
                 capMap[predId]?.isZero || capMap[op.id]?.isBottleneck;
+              const edgeStroke =
+                isEdgeHot && mode === 'before'
+                  ? '#de350b'
+                  : isEdgeHot && mode === 'naive'
+                    ? '#ff8b00'
+                    : '#97a0af';
               return (
                 <path
                   key={`${predId}->${op.id}`}
                   d={d}
                   fill="none"
-                  stroke={isEdgeHot && mode === 'before' ? '#de350b' : '#97a0af'}
-                  strokeWidth={isEdgeHot && mode === 'before' ? 2.2 : 1.6}
+                  stroke={edgeStroke}
+                  strokeWidth={isEdgeHot && mode !== 'after' ? 2.2 : 1.6}
                   strokeDasharray={mode === 'after' ? '5 3' : undefined}
                   markerEnd="url(#lp-arrow)"
                 />

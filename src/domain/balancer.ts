@@ -23,6 +23,12 @@ export interface RebalancePlan {
     capacity: CapacityResult;
     sim: SimulationResult;
   };
+  naiveFix: {
+    line: ProductionLine;
+    capacity: CapacityResult;
+    sim: SimulationResult;
+    moves: RebalanceMove[];
+  };
   after: {
     line: ProductionLine;
     capacity: CapacityResult;
@@ -31,6 +37,9 @@ export interface RebalancePlan {
   moves: RebalanceMove[];
   outputGainPerHour: number;
   waitPctDrop: number;
+  outputGainVsNaivePerHour: number;
+  outputGainVsNaivePct: number | null;
+  waitPctDropVsNaive: number;
 }
 
 function compareIdsAsc(a: string, b: string): number {
@@ -171,6 +180,11 @@ export function rebalance(
   }
   assignments = repaired;
 
+  const repairMoves = moves.map((m) => ({ ...m }));
+  const naiveLine = cloneLineWithAssignments(line, assignments);
+  const naiveCap = repairMoves.length === 0 ? beforeCap : computeCapacity(naiveLine, effective);
+  const naiveSim = repairMoves.length === 0 ? beforeSim : simulateShift(naiveLine, shocks);
+
   // 3. Improve loop: iteratively assign best candidate to bottleneck operation.
   for (let iter = 0; iter < maxIterations; iter++) {
     const currentLine = cloneLineWithAssignments(line, assignments);
@@ -287,15 +301,32 @@ export function rebalance(
     });
   }
 
-  const finalLine = cloneLineWithAssignments(line, assignments);
-  const afterCap = computeCapacity(finalLine, effective);
-  const afterSim = simulateShift(finalLine, shocks);
+  const hasImproveMoves = moves.length > repairMoves.length;
+  const finalLine = hasImproveMoves ? cloneLineWithAssignments(line, assignments) : naiveLine;
+  const afterCap = hasImproveMoves ? computeCapacity(finalLine, effective) : naiveCap;
+  const afterSim = hasImproveMoves ? simulateShift(finalLine, shocks) : naiveSim;
+
+  const outputGainVsNaivePerHour = afterSim.outputPerHour - naiveSim.outputPerHour;
+  const outputGainVsNaivePct =
+    naiveSim.outputPerHour > 0
+      ? ((afterSim.outputPerHour - naiveSim.outputPerHour) / naiveSim.outputPerHour) * 100
+      : null;
+  const waitPctDropVsNaive = naiveSim.operatorWaitPct - afterSim.operatorWaitPct;
 
   return {
     before: { capacity: beforeCap, sim: beforeSim },
+    naiveFix: {
+      line: naiveLine,
+      capacity: naiveCap,
+      sim: naiveSim,
+      moves: repairMoves,
+    },
     after: { line: finalLine, capacity: afterCap, sim: afterSim },
     moves,
     outputGainPerHour: afterSim.outputPerHour - beforeSim.outputPerHour,
     waitPctDrop: beforeSim.operatorWaitPct - afterSim.operatorWaitPct,
+    outputGainVsNaivePerHour,
+    outputGainVsNaivePct,
+    waitPctDropVsNaive,
   };
 }

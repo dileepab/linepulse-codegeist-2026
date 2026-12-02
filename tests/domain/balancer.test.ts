@@ -31,6 +31,16 @@ describe('balancer', () => {
     expect(plan.after.sim.outputPerHour).toBeGreaterThan(plan.before.sim.outputPerHour);
     expect(plan.waitPctDrop).toBeGreaterThan(0);
 
+    // Naive machine-swap fix benchmark (leaves side-seam bottlenecked at ~60 pcs/h)
+    expect(plan.naiveFix.capacity.linePiecesPerHour).toBeGreaterThanOrEqual(59.9);
+    expect(plan.naiveFix.capacity.linePiecesPerHour).toBeLessThanOrEqual(60.1);
+    expect(plan.naiveFix.sim.outputPerHour).toBeGreaterThanOrEqual(55);
+    expect(plan.naiveFix.sim.outputPerHour).toBeLessThanOrEqual(62);
+    expect(plan.outputGainVsNaivePerHour).toBeGreaterThan(20);
+    expect(plan.outputGainVsNaivePct).not.toBeNull();
+    expect(plan.outputGainVsNaivePct!).toBeGreaterThan(40);
+    expect(plan.waitPctDropVsNaive).toBeGreaterThan(15);
+
     // Deterministic output
     const plan2 = rebalance(LINE_A, DEMO_SHOCKS);
     expect(plan2).toEqual(plan);

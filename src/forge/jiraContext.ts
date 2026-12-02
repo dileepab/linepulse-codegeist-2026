@@ -14,7 +14,7 @@ export interface JiraIssueRecord {
     summary: string;
     description?: unknown;
     labels?: string[];
-    status?: { name: string };
+    status?: { name: string; statusCategory?: { key?: string } };
   };
 }
 

@@ -1,5 +1,4 @@
 import {
-  DEMO_PO,
   DEMO_SHOCKS,
   LINE_A,
   assessPo,
@@ -16,14 +15,21 @@ import {
   postIssueComment,
 } from './jiraContext';
 import { computeAlertHash } from './shockParser';
-import { createInitialPlantState, loadPlantState, resetPlantState, savePlantState, type PlantState } from './storage';
+import {
+  createInitialPlantState,
+  loadPlantState,
+  recomputeLineShocks,
+  resetPlantState,
+  savePlantState,
+  type PlantState,
+} from './storage';
 
 /**
  * Idempotently seeds realistic Export PO + Breakdown Jira issues inside an existing project
  * selected by the judge, and stores clean baseline + shock state in Forge KVS.
  */
 export async function seedEnterpriseDemo(projectKey: string, todayDate: string): Promise<PlantState> {
-  const current = await loadPlantState();
+  const current = await loadPlantState(todayDate);
 
   if (current.seeded && current.seeded.projectKey === projectKey) {
     const [poOk, shockOk] = await Promise.all([
@@ -35,15 +41,14 @@ export async function seedEnterpriseDemo(projectKey: string, todayDate: string):
     }
   }
 
-  const state = createInitialPlantState(projectKey);
-  state.shocksByLine[LINE_A.id] = [...DEMO_SHOCKS];
+  const state = createInitialPlantState(projectKey, todayDate);
 
   const poIssue = await createJiraIssue({
     projectKey,
-    summary: `[${DEMO_PO.id}] Export Order — 2,400 Crew-Neck Tees (${LINE_A.name}, Cutoff ${DEMO_PO.cutoffDate})`,
+    summary: `[${state.po.id}] Export Order — ${state.po.quantity.toLocaleString('en-US')} Crew-Neck Tees (${LINE_A.name}, Cutoff ${state.po.cutoffDate})`,
     descriptionParagraphs: [
-      `Export purchase order ${DEMO_PO.id} assigned to ${LINE_A.name}.`,
-      `Order quantity: ${DEMO_PO.quantity} pcs | Completed: ${DEMO_PO.completedQty} pcs | Vessel cutoff: ${DEMO_PO.cutoffDate}.`,
+      `Export purchase order ${state.po.id} assigned to ${LINE_A.name}.`,
+      `Order quantity: ${state.po.quantity} pcs | Completed: ${state.po.completedQty} pcs | Vessel cutoff: ${state.po.cutoffDate}.`,
       'Tracked by LinePulse Execution Twin.',
     ],
     labels: ['linepulse-po'],
@@ -54,11 +59,14 @@ export async function seedEnterpriseDemo(projectKey: string, todayDate: string):
     summary: `[BREAKDOWN] Overlock M-OL-02 Down + [ABSENT] Op-09 (${LINE_A.name})`,
     descriptionParagraphs: [
       'Line A morning floor disruption reported on M-OL-02 (Neck rib attach) and operator op-09 absent (Side seam).',
-      `Linked Export Order: ${DEMO_PO.id} (${poIssue.key}).`,
-      'Assign or review in LinePulse to rebalance stations and protect vessel cutoff SLA.',
+      `Linked Export Order: ${state.po.id} (${poIssue.key}).`,
+      'Review in LinePulse Floor Twin or Rovo Chat to rebalance stations and protect vessel cutoff SLA.',
     ],
     labels: ['linepulse-breakdown', 'linepulse-absent'],
   });
+
+  state.issueShocksByLine![LINE_A.id]![shockIssue.key] = [...DEMO_SHOCKS];
+  recomputeLineShocks(state, LINE_A.id);
 
   const plan = rebalance(LINE_A, DEMO_SHOCKS);
   const present = applyShocks(LINE_A, DEMO_SHOCKS).presentOperatorIds;
@@ -70,8 +78,7 @@ export async function seedEnterpriseDemo(projectKey: string, todayDate: string):
   const commentLines = buildRiskAlertComment({
     triggerIssueKey: shockIssue.key,
     lineName: LINE_A.name,
-    poId: state.po.id,
-    cutoffDate: state.po.cutoffDate,
+    po: state.po,
     shocks: DEMO_SHOCKS,
     plan,
     todayDate,

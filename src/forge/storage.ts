@@ -1,10 +1,12 @@
 import { kvs } from '@forge/kvs';
 import {
-  DEMO_PO,
   LINE_A,
   LINE_B,
   LINE_C,
   REPRESENTATIVE_PAYROLL,
+  addWorkingDays,
+  createDemoPo,
+  workingDaysBetween,
   type Currency,
   type PayrollConfig,
   type ProductionLine,
@@ -30,8 +32,11 @@ export interface PlantState {
   currency: Currency;
   lines: ProductionLine[];
   po: ProductionOrder;
+  poCutoffCustom?: boolean;
   payroll: PayrollConfig;
   shocksByLine: Record<string, ShockEvent[]>;
+  issueShocksByLine?: Record<string, Record<string, ShockEvent[]>>;
+  manualShocksByLine?: Record<string, ShockEvent[]>;
   seeded: {
     projectKey: string;
     poIssueKey: string;
@@ -93,17 +98,83 @@ export function recordCommentCooldown(
   state.commentCooldowns = next;
 }
 
+/** Canonical identity key for deduplicating shocks across issue and manual sources. */
+export function shockKey(s: ShockEvent): string {
+  if (s.type === 'ABSENT') {
+    return `ABSENT:${s.operatorId.toLowerCase()}`;
+  }
+  if (s.type === 'MACHINE_DOWN') {
+    return `DOWN:${s.machineId.toLowerCase()}`;
+  }
+  return `REWORK:${s.operationId.toLowerCase()}`;
+}
+
+/** Ensures per-issue and manual shock buckets exist on loaded/created PlantState. */
+export function ensureShockBuckets(state: PlantState): void {
+  if (!state.issueShocksByLine) {
+    state.issueShocksByLine = {};
+  }
+  if (!state.manualShocksByLine) {
+    state.manualShocksByLine = {};
+  }
+  for (const line of state.lines) {
+    if (!state.issueShocksByLine[line.id]) {
+      state.issueShocksByLine[line.id] = {};
+    }
+    if (!state.manualShocksByLine[line.id]) {
+      state.manualShocksByLine[line.id] = [];
+    }
+    if (!state.shocksByLine[line.id]) {
+      state.shocksByLine[line.id] = [];
+    }
+  }
+}
+
+/**
+ * Recomputes `state.shocksByLine[lineId]` by merging manual UI shocks and all active
+ * per-issue shocks cleanly.
+ */
+export function recomputeLineShocks(state: PlantState, lineId: string): ShockEvent[] {
+  ensureShockBuckets(state);
+  const merged = new Map<string, ShockEvent>();
+  for (const s of state.manualShocksByLine![lineId] ?? []) {
+    merged.set(shockKey(s), s);
+  }
+  for (const issueShocks of Object.values(state.issueShocksByLine![lineId] ?? {})) {
+    for (const s of issueShocks) {
+      merged.set(shockKey(s), s);
+    }
+  }
+  const list = Array.from(merged.values());
+  state.shocksByLine[lineId] = list;
+  return list;
+}
+
 /** Builds a clean default state from representative apparel presets. */
-export function createInitialPlantState(selectedProjectKey: string | null = null): PlantState {
+export function createInitialPlantState(
+  selectedProjectKey: string | null = null,
+  todayDate: string = new Date().toISOString().slice(0, 10)
+): PlantState {
   return {
     version: 1,
     selectedProjectKey,
     activeLineId: LINE_A.id,
     currency: 'USD',
     lines: [cloneJson(LINE_A), cloneJson(LINE_B), cloneJson(LINE_C)],
-    po: { ...DEMO_PO },
+    po: createDemoPo(todayDate, 3),
+    poCutoffCustom: false,
     payroll: { ...REPRESENTATIVE_PAYROLL },
     shocksByLine: {
+      [LINE_A.id]: [],
+      [LINE_B.id]: [],
+      [LINE_C.id]: [],
+    },
+    issueShocksByLine: {
+      [LINE_A.id]: {},
+      [LINE_B.id]: {},
+      [LINE_C.id]: {},
+    },
+    manualShocksByLine: {
       [LINE_A.id]: [],
       [LINE_B.id]: [],
       [LINE_C.id]: [],
@@ -115,13 +186,26 @@ export function createInitialPlantState(selectedProjectKey: string | null = null
   };
 }
 
-/** Loads persisted PlantState from Forge KVS, initializing defaults on first run. */
-export async function loadPlantState(): Promise<PlantState> {
+/**
+ * Loads persisted PlantState from Forge KVS, initializing defaults on first run and
+ * auto-healing stale relative PO cutoff dates when judging runs in future weeks.
+ */
+export async function loadPlantState(
+  todayDate: string = new Date().toISOString().slice(0, 10)
+): Promise<PlantState> {
   const existing = await kvs.get<PlantState>(STATE_KEY);
   if (existing && existing.version === 1 && Array.isArray(existing.lines) && existing.lines.length > 0) {
+    ensureShockBuckets(existing);
+    if (!existing.poCutoffCustom && workingDaysBetween(todayDate, existing.po.cutoffDate) <= 0) {
+      existing.po = {
+        ...existing.po,
+        cutoffDate: addWorkingDays(todayDate, 3),
+      };
+      await kvs.set(STATE_KEY, existing);
+    }
     return existing;
   }
-  const initial = createInitialPlantState();
+  const initial = createInitialPlantState(null, todayDate);
   await kvs.set(STATE_KEY, initial);
   return initial;
 }

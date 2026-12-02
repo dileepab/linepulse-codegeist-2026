@@ -120,11 +120,18 @@ function App() {
     seeded,
     recentEvents,
     baseline,
+    naiveFix,
     rebalancePreview,
   } = data;
 
   const { plan, afterEconomics, economicsDiff, afterPoRisk } = rebalancePreview;
   const fx = payroll.fxLkrPerUsd;
+  const effectiveNaive = naiveFix || (plan && plan.naiveFix ? { ...plan.naiveFix, poRisk: afterPoRisk } : null);
+  const showNaiveTier =
+    Boolean(effectiveNaive) &&
+    plan.naiveFix &&
+    plan.naiveFix.moves.length > 0 &&
+    Math.abs(effectiveNaive.sim.outputPerHour - baseline.sim.outputPerHour) > 0.05;
 
   const absentSet = new Set(shocks.filter((s) => s.type === 'ABSENT').map((s) => s.operatorId));
   const downSet = new Set(shocks.filter((s) => s.type === 'MACHINE_DOWN').map((s) => s.machineId));
@@ -306,13 +313,19 @@ function App() {
         <>
           <div className="lp-kpis">
             <div className="lp-card">
-              <div className="lp-kpi-label">Line Output (Before → After)</div>
-              <div className="lp-kpi-value">
-                {baseline.sim.outputPerHour.toFixed(1)} → {plan.after.sim.outputPerHour.toFixed(1)} pcs/h
+              <div className="lp-kpi-label">
+                {showNaiveTier ? 'Line Output (Raw → Naive → LinePulse)' : 'Line Output (Before → After)'}
+              </div>
+              <div className="lp-kpi-value" style={showNaiveTier ? { fontSize: '19px' } : undefined}>
+                {showNaiveTier
+                  ? `${baseline.sim.outputPerHour.toFixed(1)} → ${effectiveNaive.sim.outputPerHour.toFixed(1)} → ${plan.after.sim.outputPerHour.toFixed(1)} pcs/h`
+                  : `${baseline.sim.outputPerHour.toFixed(1)} → ${plan.after.sim.outputPerHour.toFixed(1)} pcs/h`}
               </div>
               <div className="lp-kpi-sub">
-                Shift Total: {baseline.sim.totalOutput} → {plan.after.sim.totalOutput} pcs (+
-                {economicsDiff.extraPieces} pcs)
+                Shift Total: {baseline.sim.totalOutput} → {plan.after.sim.totalOutput} pcs{' '}
+                {plan.outputGainVsNaivePct !== null && plan.outputGainVsNaivePct > 0.5
+                  ? `(+${plan.outputGainVsNaivePct.toFixed(0)}% vs naive machine swap)`
+                  : `(+${economicsDiff.extraPieces} pcs)`}
               </div>
             </div>
 
@@ -322,8 +335,9 @@ function App() {
                 {baseline.sim.operatorWaitPct.toFixed(1)}% → {plan.after.sim.operatorWaitPct.toFixed(1)}%
               </div>
               <div className="lp-kpi-sub">
-                Line Efficiency: {baseline.sim.lineEfficiencyPct.toFixed(1)}% →{' '}
-                {plan.after.sim.lineEfficiencyPct.toFixed(1)}%
+                {effectiveNaive && Math.abs(effectiveNaive.sim.operatorWaitPct - baseline.sim.operatorWaitPct) > 0.1
+                  ? `Naive swap: ${effectiveNaive.sim.operatorWaitPct.toFixed(1)}% · Eff: ${baseline.sim.lineEfficiencyPct.toFixed(1)}% → ${plan.after.sim.lineEfficiencyPct.toFixed(1)}%`
+                  : `Line Efficiency: ${baseline.sim.lineEfficiencyPct.toFixed(1)}% → ${plan.after.sim.lineEfficiencyPct.toFixed(1)}%`}
               </div>
             </div>
 
@@ -331,9 +345,19 @@ function App() {
               <div className="lp-kpi-label">
                 Vessel Cutoff ({po.id} · {po.cutoffDate})
               </div>
-              <div className="lp-kpi-value">
-                <span className={riskBadgeClass(baseline.poRisk.status)}>{baseline.poRisk.status}</span>{' '}
-                → <span className={riskBadgeClass(afterPoRisk.status)}>{afterPoRisk.status}</span>
+              <div className="lp-kpi-value" style={{ fontSize: '18px' }}>
+                <span className={riskBadgeClass(baseline.poRisk.status)}>{baseline.poRisk.status}</span>
+                {effectiveNaive &&
+                  (effectiveNaive.poRisk.status !== afterPoRisk.status ||
+                    effectiveNaive.poRisk.status !== baseline.poRisk.status) && (
+                    <>
+                      {' '}→{' '}
+                      <span className={riskBadgeClass(effectiveNaive.poRisk.status)}>
+                        Naive: {effectiveNaive.poRisk.status}
+                      </span>
+                    </>
+                  )}
+                {' '}→ <span className={riskBadgeClass(afterPoRisk.status)}>{afterPoRisk.status}</span>
               </div>
               <div className="lp-kpi-sub">
                 Remaining: {Math.max(0, po.quantity - po.completedQty)} pcs · Slack:{' '}
@@ -357,6 +381,7 @@ function App() {
           <DagFlowGraph
             activeLine={activeLine}
             baseline={baseline}
+            naiveFix={effectiveNaive}
             plan={plan}
             shocks={shocks}
           />

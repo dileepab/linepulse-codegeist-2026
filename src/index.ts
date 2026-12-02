@@ -17,7 +17,14 @@ import { resetEnterpriseDemo, seedEnterpriseDemo } from './forge/demoSeeder';
 import { handleJiraIssueTrigger, processDisruptionIssue, type JiraIssueEventPayload } from './forge/eventTriggers';
 import { getJiraIssue, listJiraProjects, searchOpenProjectIssues } from './forge/jiraContext';
 import { extractAdfText, parseJiraIssueToShocks } from './forge/shockParser';
-import { loadPlantState, savePlantState, type PlantState } from './forge/storage';
+import {
+  ensureShockBuckets,
+  loadPlantState,
+  recomputeLineShocks,
+  savePlantState,
+  shockKey,
+  type PlantState,
+} from './forge/storage';
 
 const resolver = new Resolver();
 
@@ -42,10 +49,17 @@ function buildDashboardPayload(state: PlantState, projects: Awaited<ReturnType<t
       economics: evalResult.beforeEcon,
       poRisk: evalResult.beforePoRisk,
     },
+    naiveFix: {
+      capacity: evalResult.plan.naiveFix.capacity,
+      sim: evalResult.plan.naiveFix.sim,
+      economics: evalResult.naiveEcon,
+      poRisk: evalResult.naivePoRisk,
+    },
     rebalancePreview: {
       plan: evalResult.plan,
       afterEconomics: evalResult.afterEcon,
       economicsDiff: evalResult.econDiff,
+      economicsDiffVsNaive: evalResult.econDiffVsNaive,
       afterPoRisk: evalResult.afterPoRisk,
     },
     handoverBrief: buildHandoverBriefData(state, { lineId: evalResult.line.id, currency: state.currency }),
@@ -138,9 +152,28 @@ resolver.define<{
     line.wipCap = Math.round(payload.wipCap);
   }
   if (payload.shocks) {
-    state.shocksByLine[line.id] = payload.shocks;
+    ensureShockBuckets(state);
+    const desiredKeys = new Set(payload.shocks.map(shockKey));
+    const issueBucket = state.issueShocksByLine![line.id]!;
+    const coveredByIssues = new Set<string>();
+    for (const [k, list] of Object.entries(issueBucket)) {
+      const kept = list.filter((s) => desiredKeys.has(shockKey(s)));
+      if (kept.length === 0) {
+        delete issueBucket[k];
+      } else {
+        issueBucket[k] = kept;
+        for (const s of kept) {
+          coveredByIssues.add(shockKey(s));
+        }
+      }
+    }
+    state.manualShocksByLine![line.id] = payload.shocks.filter((s) => !coveredByIssues.has(shockKey(s)));
+    recomputeLineShocks(state, line.id);
   }
   if (payload.po) {
+    if (payload.po.cutoffDate && payload.po.cutoffDate !== state.po.cutoffDate) {
+      state.poCutoffCustom = true;
+    }
     state.po = { ...state.po, ...payload.po };
   }
   state.activeLineId = line.id;
@@ -204,13 +237,18 @@ resolver.define<{ issueKey?: string }>('getIssuePanelContext', async ({ payload,
       parsedShocks: parsed.shocks,
       combinedShocks,
       beforeOutputPerHour: preview.plan.before.sim.outputPerHour,
+      naiveOutputPerHour: preview.plan.naiveFix.sim.outputPerHour,
       afterOutputPerHour: preview.plan.after.sim.outputPerHour,
       beforeWaitPct: preview.plan.before.sim.operatorWaitPct,
+      naiveWaitPct: preview.plan.naiveFix.sim.operatorWaitPct,
       afterWaitPct: preview.plan.after.sim.operatorWaitPct,
       beforeBottleneck: preview.plan.before.sim.bottleneckOperationId,
+      naiveBottleneck: preview.plan.naiveFix.sim.bottleneckOperationId,
       afterBottleneck: preview.plan.after.sim.bottleneckOperationId,
       beforePoRisk: preview.beforePoRisk.status,
+      naivePoRisk: preview.naivePoRisk.status,
       afterPoRisk: preview.afterPoRisk.status,
+      gainVsNaivePct: preview.plan.outputGainVsNaivePct,
       extraPieces: preview.econDiff.extraPieces,
       extraRevenueUsd: preview.econDiff.extraRevenueUSD,
       moves: preview.plan.moves,
@@ -261,6 +299,7 @@ resolver.define<{ projectKey?: string }>('syncJiraIssues', async ({ payload }) =
   state.selectedProjectKey = projectKey;
   const issues = await searchOpenProjectIssues(projectKey);
   const today = todayUtcDate();
+  const openKeys = new Set(issues.map((i) => i.key));
   for (const issue of issues) {
     const result = await processDisruptionIssue(
       state,
@@ -275,6 +314,37 @@ resolver.define<{ projectKey?: string }>('syncJiraIssues', async ({ payload }) =
       today
     );
     state = result.state;
+  }
+
+  ensureShockBuckets(state);
+  const trackedKeys = new Set<string>();
+  for (const byIssue of Object.values(state.issueShocksByLine ?? {})) {
+    for (const k of Object.keys(byIssue)) {
+      if (!openKeys.has(k)) {
+        trackedKeys.add(k);
+      }
+    }
+  }
+  for (const trackedKey of trackedKeys) {
+    let summary = trackedKey;
+    let shouldClear = false;
+    try {
+      const fetched = await getJiraIssue(trackedKey);
+      summary = fetched.fields.summary || trackedKey;
+      shouldClear =
+        fetched.fields.status?.statusCategory?.key === 'done' ||
+        fetched.fields.status?.name?.toLowerCase() === 'done';
+    } catch {
+      shouldClear = true;
+    }
+    if (shouldClear) {
+      const cleared = await processDisruptionIssue(
+        state,
+        { key: trackedKey, summary, isDone: true },
+        today
+      );
+      state = cleared.state;
+    }
   }
   const projects = await listJiraProjects();
   return buildDashboardPayload(state, projects);

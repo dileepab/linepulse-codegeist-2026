@@ -166,16 +166,29 @@ export function parseJiraIssueToShocks(
   };
 }
 
+function canonicalShockSortKey(s: ShockEvent): string {
+  if (s.type === 'ABSENT') {
+    return `0:${s.operatorId}`;
+  }
+  if (s.type === 'MACHINE_DOWN') {
+    return `1:${s.machineId}:${s.fromMinute ?? 0}:${s.durationMin ?? ''}`;
+  }
+  return `2:${s.operationId}:${s.reworkRate}`;
+}
+
 /** Deterministic FNV-1a hash used to prevent duplicate Jira trigger comments. */
 export function computeAlertHash(
   line: ProductionLine,
   shocks: ShockEvent[],
   po: ProductionOrder
 ): string {
+  const canonicalShocks = [...shocks].sort((a, b) =>
+    canonicalShockSortKey(a).localeCompare(canonicalShockSortKey(b))
+  );
   const payload = JSON.stringify({
     lineId: line.id,
     assignments: line.assignments,
-    shocks,
+    shocks: canonicalShocks,
     po,
   });
   let hash = 2166136261;
