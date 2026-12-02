@@ -37,6 +37,22 @@ function compareIdsAsc(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
+function sortedRates(cap: CapacityResult): number[] {
+  return Object.values(cap.perOperation)
+    .map((entry) => entry.piecesPerHour)
+    .sort((a, b) => a - b);
+}
+
+function compareSortedRates(a: number[], b: number[]): number {
+  const len = Math.min(a.length, b.length);
+  for (let i = 0; i < len; i++) {
+    const diff = a[i]! - b[i]!;
+    if (diff > 1e-9) return 1;
+    if (diff < -1e-9) return -1;
+  }
+  return 0;
+}
+
 function cloneLineWithAssignments(line: ProductionLine, assignments: Assignment[]): ProductionLine {
   return {
     ...line,
@@ -163,6 +179,7 @@ export function rebalance(
     const bottleneckOp = opById.get(bottleneckId)!;
     const reqType = bottleneckOp.machineType;
     const currentMin = currentCap.linePiecesPerHour;
+    const currentRates = sortedRates(currentCap);
 
     const assignmentByOp = new Map(assignments.map((a) => [a.operatorId, a]));
 
@@ -174,7 +191,15 @@ export function rebalance(
     const assignedCandidates = line.operators
       .filter((op) => {
         const a = assignmentByOp.get(op.id);
-        return a !== undefined && a.operationId !== bottleneckId && (op.skills[reqType] ?? 0) >= MIN_SKILL;
+        if (a === undefined || a.operationId === bottleneckId || (op.skills[reqType] ?? 0) < MIN_SKILL) {
+          return false;
+        }
+        const sourceCap = currentCap.perOperation[a.operationId];
+        // Never strip the sole active operator off a working operation.
+        if (sourceCap && sourceCap.piecesPerHour > 1e-9 && sourceCap.stations <= 1) {
+          return false;
+        }
+        return true;
       })
       .sort((a, b) => compareIdsAsc(a.id, b.id));
 
@@ -185,7 +210,7 @@ export function rebalance(
       fromOperationId: string | null;
       fromMachineId: string | null;
       toMachineId: string;
-      newMin: number;
+      rates: number[];
       skill: number;
       nextAssignments: Assignment[];
     } | null = null;
@@ -217,17 +242,18 @@ export function rebalance(
         });
 
       const trialCap = computeCapacity(cloneLineWithAssignments(line, nextAssignments), effective);
-      const newMin = trialCap.linePiecesPerHour;
+      const trialRates = sortedRates(trialCap);
       const skill = candidate.skills[reqType] ?? 0;
 
-      if (newMin <= currentMin + 1e-9) {
+      if (compareSortedRates(trialRates, currentRates) <= 0) {
         continue;
       }
 
+      const cmpBest = best ? compareSortedRates(trialRates, best.rates) : 1;
       if (
         !best ||
-        newMin > best.newMin + 1e-9 ||
-        (Math.abs(newMin - best.newMin) <= 1e-9 &&
+        cmpBest > 0 ||
+        (cmpBest === 0 &&
           (skill > best.skill + 1e-9 ||
             (Math.abs(skill - best.skill) <= 1e-9 && compareIdsAsc(candidate.id, best.operatorId) < 0)))
       ) {
@@ -236,7 +262,7 @@ export function rebalance(
           fromOperationId: existing?.operationId ?? null,
           fromMachineId: existing?.machineId ?? null,
           toMachineId: freeMachineId,
-          newMin,
+          rates: trialRates,
           skill,
           nextAssignments,
         };

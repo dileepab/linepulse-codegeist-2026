@@ -8,6 +8,7 @@ import {
   applyShocks,
   computeCapacity,
   rebalance,
+  type ProductionLine,
 } from '../../src/domain';
 
 describe('balancer', () => {
@@ -58,5 +59,28 @@ describe('balancer', () => {
     const beforeCap = computeCapacity(LINE_A, applyShocks(LINE_A, []));
     const plan = rebalance(LINE_A, []);
     expect(plan.after.capacity.linePiecesPerHour).toBeGreaterThanOrEqual(beforeCap.linePiecesPerHour);
+  });
+
+  it('recovers when two single-operator operations drop to 0 capacity simultaneously', () => {
+    // op-03 (shoulder-join) and op-06 (sleeve-hem) both absent -> two zero-capacity operations.
+    // Free/excess skilled operators op-15 (OVERLOCK) and op-08 (FLATLOCK, leaving side-seam with op-09)
+    // or op-02 (OVERLOCK) can recover both bottlenecks in sequence.
+    const twoZeroLine: ProductionLine = {
+      ...LINE_A,
+      operators: [
+        ...LINE_A.operators,
+        { id: 'op-16', name: 'Floater-OL', skills: { OVERLOCK: 0.85 } },
+        { id: 'op-17', name: 'Floater-FL', skills: { FLATLOCK: 0.85 } },
+      ],
+    };
+    const shocks = [
+      { type: 'ABSENT' as const, operatorId: 'op-03' },
+      { type: 'ABSENT' as const, operatorId: 'op-06' },
+    ];
+    const plan = rebalance(twoZeroLine, shocks);
+
+    expect(plan.before.capacity.linePiecesPerHour).toBe(0);
+    expect(plan.after.capacity.linePiecesPerHour).toBeGreaterThan(60);
+    expect(plan.after.sim.totalOutput).toBeGreaterThan(0);
   });
 });

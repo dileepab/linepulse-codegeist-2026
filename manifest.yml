@@ -1,18 +1,44 @@
 modules:
   global:fullPage:
-    - key: codegeist-2026-garment-forge-hello-world-global-full-page-custom-ui
+    - key: linepulse-command-center
+      title: LinePulse
       resource: main
       resolver:
         function: resolver
-      routePrefix: hello-world
+      routePrefix: linepulse
+  jira:globalPage:
+    - key: linepulse-global-page
+      title: LinePulse
+      resource: main
+      resolver:
+        function: resolver
+  jira:projectPage:
+    - key: linepulse-project-page
+      title: LinePulse
+      resource: main
+      resolver:
+        function: resolver
+  trigger:
+    - key: linepulse-jira-issue-trigger
+      events:
+        - avi:jira:created:issue
+        - avi:jira:updated:issue
+      function: jira-issue-trigger
   function:
     - key: resolver
       handler: index.handler
+    - key: jira-issue-trigger
+      handler: index.onJiraIssueEvent
 resources:
   - key: main
     path: static/hello-world/build
     tunnel:
       port: 3000
+permissions:
+  scopes:
+    - read:jira-work
+    - write:jira-work
+    - storage:app
 app:
   runtime:
     name: nodejs24.x

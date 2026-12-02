@@ -1,0 +1,150 @@
+import { asApp, route } from '@forge/api';
+
+export interface JiraProjectSummary {
+  id: string;
+  key: string;
+  name: string;
+  projectTypeKey: string;
+}
+
+export interface JiraIssueRecord {
+  id: string;
+  key: string;
+  fields: {
+    summary: string;
+    description?: unknown;
+    labels?: string[];
+    status?: { name: string };
+  };
+}
+
+/** Builds a minimal Atlassian Document Format (ADF) comment from plain text paragraphs. */
+export function buildAdfDocument(paragraphs: string[]) {
+  return {
+    type: 'doc',
+    version: 1,
+    content: paragraphs.map((text) => ({
+      type: 'paragraph',
+      content: [{ type: 'text', text }],
+    })),
+  };
+}
+
+/** Lists accessible Jira projects for the judge/supervisor project selector dropdown. */
+export async function listJiraProjects(): Promise<JiraProjectSummary[]> {
+  const res = await asApp().requestJira(route`/rest/api/3/project/search?maxResults=50&orderBy=name`);
+  if (!res.ok) {
+    throw new Error(`Failed to list Jira projects (${res.status})`);
+  }
+  const data = (await res.json()) as { values?: JiraProjectSummary[] };
+  return (data.values ?? []).map((p) => ({
+    id: p.id,
+    key: p.key,
+    name: p.name,
+    projectTypeKey: p.projectTypeKey,
+  }));
+}
+
+/** Picks a valid non-subtask issue type id for any Jira project (classic or team-managed). */
+async function resolveStandardIssueTypeId(projectKey: string): Promise<string> {
+  const res = await asApp().requestJira(route`/rest/api/3/project/${projectKey}`);
+  if (!res.ok) {
+    throw new Error(`Failed to load project "${projectKey}" metadata (${res.status})`);
+  }
+  const data = (await res.json()) as {
+    issueTypes?: Array<{ id: string; name: string; subtask: boolean }>;
+  };
+  const nonSubtasks = (data.issueTypes ?? []).filter((t) => !t.subtask);
+  const preferred =
+    nonSubtasks.find((t) => t.name.toLowerCase() === 'task') ??
+    nonSubtasks.find((t) => t.name.toLowerCase() === 'story') ??
+    nonSubtasks[0];
+  if (!preferred) {
+    throw new Error(`No standard issue type available in project "${projectKey}"`);
+  }
+  return preferred.id;
+}
+
+/** Creates a Jira issue inside an existing project without relying on custom issue types. */
+export async function createJiraIssue(params: {
+  projectKey: string;
+  summary: string;
+  descriptionParagraphs: string[];
+  labels: string[];
+}): Promise<{ id: string; key: string }> {
+  const issueTypeId = await resolveStandardIssueTypeId(params.projectKey);
+  const res = await asApp().requestJira(route`/rest/api/3/issue`, {
+    method: 'POST',
+    headers: {
+      Accept: 'application/json',
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      fields: {
+        project: { key: params.projectKey },
+        summary: params.summary,
+        issuetype: { id: issueTypeId },
+        description: buildAdfDocument(params.descriptionParagraphs),
+        labels: params.labels,
+      },
+    }),
+  });
+  if (!res.ok) {
+    const errText = await res.text();
+    throw new Error(`Failed to create Jira issue in ${params.projectKey} (${res.status}): ${errText}`);
+  }
+  return (await res.json()) as { id: string; key: string };
+}
+
+/** Checks whether a Jira issue key still exists and is accessible. */
+export async function issueExists(issueKey: string): Promise<boolean> {
+  const res = await asApp().requestJira(route`/rest/api/3/issue/${issueKey}?fields=summary`);
+  return res.ok;
+}
+
+/** Posts a structured ADF comment onto a Jira issue. */
+export async function postIssueComment(issueKey: string, paragraphs: string[]): Promise<void> {
+  const res = await asApp().requestJira(route`/rest/api/3/issue/${issueKey}/comment`, {
+    method: 'POST',
+    headers: {
+      Accept: 'application/json',
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      body: buildAdfDocument(paragraphs),
+    }),
+  });
+  if (!res.ok) {
+    const errText = await res.text();
+    throw new Error(`Failed to post comment on ${issueKey} (${res.status}): ${errText}`);
+  }
+}
+
+/** Searches recent open issues in a Jira project via the enhanced JQL endpoint. */
+export async function searchOpenProjectIssues(projectKey: string): Promise<JiraIssueRecord[]> {
+  const res = await asApp().requestJira(route`/rest/api/3/search/jql`, {
+    method: 'POST',
+    headers: {
+      Accept: 'application/json',
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      jql: `project = "${projectKey}" AND statusCategory != Done ORDER BY updated DESC`,
+      maxResults: 25,
+      fields: ['summary', 'description', 'labels', 'status'],
+    }),
+  });
+  if (!res.ok) {
+    const errText = await res.text();
+    throw new Error(`Failed to search issues in ${projectKey} (${res.status}): ${errText}`);
+  }
+  const data = (await res.json()) as { issues?: JiraIssueRecord[] };
+  return data.issues ?? [];
+}
+
+/** Best-effort deletion of seeded issues during Reset (ignores already-deleted items). */
+export async function deleteIssueIfExists(issueKey: string): Promise<void> {
+  await asApp().requestJira(route`/rest/api/3/issue/${issueKey}`, {
+    method: 'DELETE',
+  });
+}
