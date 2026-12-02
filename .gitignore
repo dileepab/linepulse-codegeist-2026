@@ -54,3 +54,4 @@ coverage/
 static/*/build/
 .env
 .env.*
+WINNING_PLAN.md
