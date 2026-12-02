@@ -1,0 +1,175 @@
+// Representative crew-neck T-shirt operation breakdown; replace with real factory SMVs when available.
+
+import type {
+  Assignment,
+  Machine,
+  MachineType,
+  Operator,
+  ProductionLine,
+  ProductionOrder,
+  ShockEvent,
+  StyleDAG,
+} from './types';
+
+export const TSHIRT_STYLE: StyleDAG = {
+  styleId: 'tee-crew-basic',
+  name: 'Crew-neck Basic Tee',
+  operations: [
+    { id: 'prep-neck-rib', name: 'Neck rib tack (circle)', smvMin: 0.25, machineType: 'SNLS', predecessors: [] },
+    { id: 'label-attach', name: 'Attach care label', smvMin: 0.20, machineType: 'SNLS', predecessors: [] },
+    { id: 'shoulder-join', name: 'Join shoulders', smvMin: 0.40, machineType: 'OVERLOCK', predecessors: ['label-attach'] },
+    {
+      id: 'neck-rib-attach',
+      name: 'Attach neck rib',
+      smvMin: 0.45,
+      machineType: 'OVERLOCK',
+      predecessors: ['shoulder-join', 'prep-neck-rib'],
+    },
+    {
+      id: 'neck-topstitch',
+      name: 'Back neck tape & topstitch',
+      smvMin: 0.55,
+      machineType: 'FLATLOCK',
+      predecessors: ['neck-rib-attach'],
+    },
+    { id: 'sleeve-hem', name: 'Hem sleeves (pair)', smvMin: 0.50, machineType: 'FLATLOCK', predecessors: [] },
+    {
+      id: 'sleeve-attach',
+      name: 'Attach sleeves',
+      smvMin: 0.70,
+      machineType: 'OVERLOCK',
+      predecessors: ['neck-topstitch', 'sleeve-hem'],
+    },
+    { id: 'side-seam', name: 'Side seam close', smvMin: 0.80, machineType: 'OVERLOCK', predecessors: ['sleeve-attach'] },
+    { id: 'bottom-hem', name: 'Bottom hem', smvMin: 0.45, machineType: 'FLATLOCK', predecessors: ['side-seam'] },
+    { id: 'tacking', name: 'Sleeve & side tacking', smvMin: 0.30, machineType: 'SNLS', predecessors: ['bottom-hem'] },
+    { id: 'inline-qc', name: 'Inline AQL check', smvMin: 0.35, machineType: 'QC', predecessors: ['tacking'] },
+    { id: 'trim-fold', name: 'Thread trim, fold & pack', smvMin: 0.60, machineType: 'MANUAL', predecessors: ['inline-qc'] },
+  ],
+};
+
+function makeMachines(prefix: string): Machine[] {
+  const machines: Machine[] = [];
+  for (let i = 1; i <= 4; i++) machines.push({ id: `${prefix}M-SN-0${i}`, type: 'SNLS' });
+  for (let i = 1; i <= 8; i++) machines.push({ id: `${prefix}M-OL-0${i}`, type: 'OVERLOCK' });
+  for (let i = 1; i <= 4; i++) machines.push({ id: `${prefix}M-FL-0${i}`, type: 'FLATLOCK' });
+  machines.push({ id: `${prefix}M-QC-01`, type: 'QC' });
+  machines.push({ id: `${prefix}M-MAN-01`, type: 'MANUAL' });
+  machines.push({ id: `${prefix}M-MAN-02`, type: 'MANUAL' });
+  return machines;
+}
+
+const BASE_OPERATORS: Operator[] = [
+  { id: 'op-01', name: 'Op-01', skills: { SNLS: 0.85, MANUAL: 0.70 } },
+  { id: 'op-02', name: 'Op-02', skills: { SNLS: 0.80, OVERLOCK: 0.70 } },
+  { id: 'op-03', name: 'Op-03', skills: { OVERLOCK: 0.85 } },
+  { id: 'op-04', name: 'Op-04', skills: { OVERLOCK: 0.80 } },
+  { id: 'op-05', name: 'Op-05', skills: { FLATLOCK: 0.85 } },
+  { id: 'op-06', name: 'Op-06', skills: { FLATLOCK: 0.80, SNLS: 0.70 } },
+  { id: 'op-07', name: 'Op-07', skills: { OVERLOCK: 0.85 } },
+  { id: 'op-08', name: 'Op-08', skills: { OVERLOCK: 0.80, FLATLOCK: 0.65 } },
+  { id: 'op-09', name: 'Op-09', skills: { OVERLOCK: 0.90 } },
+  { id: 'op-10', name: 'Op-10', skills: { OVERLOCK: 0.80 } },
+  { id: 'op-11', name: 'Op-11', skills: { FLATLOCK: 0.85 } },
+  { id: 'op-12', name: 'Op-12', skills: { SNLS: 0.85, MANUAL: 0.80 } },
+  { id: 'op-13', name: 'Op-13', skills: { QC: 0.90, MANUAL: 0.80 } },
+  { id: 'op-14', name: 'Op-14', skills: { MANUAL: 0.90 } },
+  { id: 'op-15', name: 'Op-15', skills: { MANUAL: 0.85, OVERLOCK: 0.75, FLATLOCK: 0.65 } },
+];
+
+const BASE_ASSIGNMENTS: Assignment[] = [
+  { operatorId: 'op-01', operationId: 'prep-neck-rib', machineId: 'M-SN-01' },
+  { operatorId: 'op-02', operationId: 'label-attach', machineId: 'M-SN-02' },
+  { operatorId: 'op-03', operationId: 'shoulder-join', machineId: 'M-OL-01' },
+  { operatorId: 'op-04', operationId: 'neck-rib-attach', machineId: 'M-OL-02' },
+  { operatorId: 'op-05', operationId: 'neck-topstitch', machineId: 'M-FL-01' },
+  { operatorId: 'op-06', operationId: 'sleeve-hem', machineId: 'M-FL-02' },
+  { operatorId: 'op-07', operationId: 'sleeve-attach', machineId: 'M-OL-03' },
+  { operatorId: 'op-08', operationId: 'sleeve-attach', machineId: 'M-OL-04' },
+  { operatorId: 'op-09', operationId: 'side-seam', machineId: 'M-OL-05' },
+  { operatorId: 'op-10', operationId: 'side-seam', machineId: 'M-OL-06' },
+  { operatorId: 'op-11', operationId: 'bottom-hem', machineId: 'M-FL-03' },
+  { operatorId: 'op-12', operationId: 'tacking', machineId: 'M-SN-03' },
+  { operatorId: 'op-13', operationId: 'inline-qc', machineId: 'M-QC-01' },
+  { operatorId: 'op-14', operationId: 'trim-fold', machineId: 'M-MAN-01' },
+  { operatorId: 'op-15', operationId: 'trim-fold', machineId: 'M-MAN-02' },
+];
+
+export const LINE_A: ProductionLine = {
+  id: 'line-a',
+  name: 'Line A — Crew-neck Tee',
+  style: TSHIRT_STYLE,
+  operators: BASE_OPERATORS,
+  machines: makeMachines(''),
+  assignments: BASE_ASSIGNMENTS,
+  wipCap: 20,
+  shiftMinutes: 480,
+  dataSource: 'representative',
+};
+
+function scaleEfficiency(val: number, factor: number): number {
+  const scaled = Math.round(val * factor * 100) / 100;
+  return Math.max(0, Math.min(1.3, scaled));
+}
+
+/** Derives a plant-unique line variant by prefixing operator/machine ids and scaling skill efficiencies. */
+export function deriveLine(
+  base: ProductionLine,
+  id: string,
+  name: string,
+  efficiencyFactor: number
+): ProductionLine {
+  const prefix = `${id.replace(/^line-/, '')}-`;
+  const operators: Operator[] = base.operators.map((op) => {
+    const skills: Partial<Record<MachineType, number>> = {};
+    for (const [mType, eff] of Object.entries(op.skills) as Array<[MachineType, number]>) {
+      skills[mType] = scaleEfficiency(eff, efficiencyFactor);
+    }
+    return {
+      id: `${prefix}${op.id}`,
+      name: `${prefix.toUpperCase()}${op.name}`,
+      skills,
+    };
+  });
+
+  const machines: Machine[] = base.machines.map((m) => ({
+    id: `${prefix}${m.id}`,
+    type: m.type,
+  }));
+
+  const assignments: Assignment[] = base.assignments.map((a) => ({
+    operatorId: `${prefix}${a.operatorId}`,
+    operationId: a.operationId,
+    machineId: `${prefix}${a.machineId}`,
+  }));
+
+  return {
+    ...base,
+    id,
+    name,
+    operators,
+    machines,
+    assignments,
+  };
+}
+
+export const LINE_B: ProductionLine = deriveLine(LINE_A, 'line-b', 'Line B — Crew-neck Tee', 0.95);
+export const LINE_C: ProductionLine = deriveLine(LINE_A, 'line-c', 'Line C — Crew-neck Tee', 1.05);
+
+export const DEMO_SHOCKS: ShockEvent[] = [
+  { type: 'ABSENT', operatorId: 'op-09' },
+  { type: 'MACHINE_DOWN', machineId: 'M-OL-02' },
+];
+
+export const DEMO_PO: ProductionOrder = {
+  id: 'PO-2041',
+  styleId: 'tee-crew-basic',
+  lineId: 'line-a',
+  quantity: 2400,
+  completedQty: 600,
+  cutoffDate: '2026-12-11',
+};
+
+export const PLANT_PRESET = {
+  lines: [LINE_A, LINE_B, LINE_C],
+};
