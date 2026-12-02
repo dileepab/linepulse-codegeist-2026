@@ -1,0 +1,24 @@
+modules:
+  global:fullPage:
+    - key: codegeist-2026-garment-forge-hello-world-global-full-page-custom-ui
+      resource: main
+      resolver:
+        function: resolver
+      routePrefix: hello-world
+  function:
+    - key: resolver
+      handler: index.handler
+resources:
+  - key: main
+    path: static/hello-world/build
+    tunnel:
+      port: 3000
+app:
+  runtime:
+    name: nodejs24.x
+    memoryMB: 256
+    architecture: arm64
+  id: ari:cloud:ecosystem::app/6df7ad47-95f4-4a9a-9f80-a39d8250e9c2
+  compatibility:
+    jira:
+      required: true

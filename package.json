@@ -1,0 +1,24 @@
+{
+  "name": "linepulse",
+  "title": "Global full page custom UI",
+  "description": "LinePulse — apparel line-balancing execution twin on Atlassian Forge",
+  "link": "https://developer.atlassian.com/platform/forge/manifest-reference/modules/global-full-page/",
+  "version": "1.2.6",
+  "main": "index.js",
+  "license": "MIT",
+  "private": true,
+  "scripts": {
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "eslint": "^8.56.0",
+    "eslint-plugin-react-hooks": "^4.6.0",
+    "typescript": "^5.9.3",
+    "vitest": "^3.2.7"
+  },
+  "dependencies": {
+    "@forge/resolver": "2.0.2"
+  }
+}
