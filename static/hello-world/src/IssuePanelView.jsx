@@ -1,0 +1,122 @@
+import React from 'react';
+import { riskBadgeClass } from './formatUtils';
+
+export default function IssuePanelView({
+  data,
+  busy,
+  error,
+  actionNotice,
+  onPostPlan,
+  onApplyRebalance,
+  onPostHandover,
+  onRefresh,
+}) {
+  const ctx = data.issueContext;
+  if (!ctx) {
+    return (
+      <div className="lp-shell lp-issue-shell">
+        <div className="lp-card">No Jira issue context detected. Open from a Jira work item.</div>
+      </div>
+    );
+  }
+
+  const issueKey = ctx.issueKey;
+
+  return (
+    <div className="lp-shell lp-issue-shell">
+      <div className="lp-banner" style={{ marginBottom: '12px' }}>
+        <div>
+          <strong>LinePulse Issue Twin</strong> · <code>{issueKey}</code>{' '}
+          {ctx.isPoIssue && <span className="lp-badge lp-badge-blue">Export PO</span>}
+          {ctx.isDisruption && <span className="lp-badge lp-badge-red">Floor Shock</span>}
+          <div className="lp-kpi-sub" style={{ marginTop: '2px' }}>
+            {ctx.lineName} ({data.activeLine.dataSource} data)
+          </div>
+        </div>
+        <button type="button" className="lp-btn" disabled={busy} onClick={onRefresh}>
+          Refresh
+        </button>
+      </div>
+
+      {error && <div className="lp-error">{error}</div>}
+      {actionNotice && (
+        <div className="lp-badge lp-badge-green" style={{ display: 'block', padding: '8px 12px', marginBottom: '10px', textTransform: 'none' }}>
+          {actionNotice}
+        </div>
+      )}
+
+      <div className="lp-kpis" style={{ gridTemplateColumns: 'repeat(3, minmax(0, 1fr))' }}>
+        <div className="lp-card">
+          <div className="lp-kpi-label">Line Output</div>
+          <div className="lp-kpi-value" style={{ fontSize: '18px' }}>
+            {ctx.beforeOutputPerHour.toFixed(1)} → {ctx.afterOutputPerHour.toFixed(1)} pcs/h
+          </div>
+          <div className="lp-kpi-sub">+{ctx.extraPieces} shift pcs</div>
+        </div>
+
+        <div className="lp-card">
+          <div className="lp-kpi-label">Wait &amp; Bottleneck</div>
+          <div className="lp-kpi-value" style={{ fontSize: '18px' }}>
+            {ctx.beforeWaitPct.toFixed(1)}% → {ctx.afterWaitPct.toFixed(1)}%
+          </div>
+          <div className="lp-kpi-sub">
+            <code>{ctx.beforeBottleneck}</code> → <code>{ctx.afterBottleneck}</code>
+          </div>
+        </div>
+
+        <div className="lp-card">
+          <div className="lp-kpi-label">PO Cutoff ({data.po.id})</div>
+          <div className="lp-kpi-value" style={{ fontSize: '16px' }}>
+            <span className={riskBadgeClass(ctx.beforePoRisk)}>{ctx.beforePoRisk}</span> →{' '}
+            <span className={riskBadgeClass(ctx.afterPoRisk)}>{ctx.afterPoRisk}</span>
+          </div>
+          <div className="lp-kpi-sub">+${ctx.extraRevenueUsd.toFixed(2)} USD FOB</div>
+        </div>
+      </div>
+
+      <div className="lp-card" style={{ marginBottom: '12px' }}>
+        <div className="lp-section-title">
+          <span>Recommended Floor Rebalance ({ctx.moves.length})</span>
+          <div className="lp-controls">
+            <button
+              type="button"
+              className="lp-btn lp-btn-primary"
+              disabled={busy}
+              onClick={() => onPostPlan(issueKey)}
+            >
+              Analyze &amp; Post Plan
+            </button>
+            <button
+              type="button"
+              className="lp-btn lp-btn-success"
+              disabled={busy || ctx.moves.length === 0}
+              onClick={() => onApplyRebalance(issueKey)}
+            >
+              Apply Rebalance
+            </button>
+            <button
+              type="button"
+              className="lp-btn"
+              disabled={busy}
+              onClick={() => onPostHandover(issueKey)}
+            >
+              Post Handover Sheet
+            </button>
+          </div>
+        </div>
+
+        {ctx.moves.length === 0 ? (
+          <div className="lp-kpi-sub">
+            Current floor station assignment matches optimal capacity for active shocks.
+          </div>
+        ) : (
+          ctx.moves.map((m, idx) => (
+            <div key={`${m.operatorId}-${idx}`} className="lp-move-item">
+              <strong>{m.kind}</strong>: {m.reason}
+            </div>
+          ))
+        )}
+      </div>
+    </div>
+  );
+}

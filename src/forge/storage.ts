@@ -39,13 +39,58 @@ export interface PlantState {
     seededAtIso: string;
   } | null;
   lastAlertHashes: Record<string, string>;
+  commentCooldowns?: Record<string, number>;
   recentEvents: TriggerEventRecord[];
 }
 
 const STATE_KEY = 'linepulse:plant-state:v1';
+export const COMMENT_COOLDOWN_MS = 2 * 60 * 1000;
 
 function cloneJson<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
+}
+
+/** Builds a stable canonical shock signature for (issueKey, shockSignature) 2-min cooldown keys. */
+export function buildShockSignature(shocks: ShockEvent[]): string {
+  return shocks
+    .map((s) =>
+      s.type === 'ABSENT'
+        ? `A:${s.operatorId}`
+        : s.type === 'MACHINE_DOWN'
+          ? `M:${s.machineId}`
+          : `R:${s.operationId}`
+    )
+    .sort()
+    .join('|');
+}
+
+/** Checks whether an automated trigger comment for (issueKey, shockSignature) is in its 2-min cooldown window. */
+export function isWithinCommentCooldown(
+  state: PlantState,
+  issueKey: string,
+  shockSignature: string,
+  nowMs: number = Date.now()
+): boolean {
+  const lastAt = state.commentCooldowns?.[`${issueKey}:${shockSignature}`];
+  return typeof lastAt === 'number' && nowMs - lastAt < COMMENT_COOLDOWN_MS;
+}
+
+/** Records a comment timestamp for (issueKey, shockSignature) so overlapping agent/trigger calls do not double-post. */
+export function recordCommentCooldown(
+  state: PlantState,
+  issueKey: string,
+  shockSignature: string,
+  nowMs: number = Date.now()
+): void {
+  const next: Record<string, number> = {};
+  const cutoff = nowMs - COMMENT_COOLDOWN_MS;
+  for (const [k, ts] of Object.entries(state.commentCooldowns ?? {})) {
+    if (ts > cutoff) {
+      next[k] = ts;
+    }
+  }
+  next[`${issueKey}:${shockSignature}`] = nowMs;
+  state.commentCooldowns = next;
 }
 
 /** Builds a clean default state from representative apparel presets. */
@@ -65,6 +110,7 @@ export function createInitialPlantState(selectedProjectKey: string | null = null
     },
     seeded: null,
     lastAlertHashes: {},
+    commentCooldowns: {},
     recentEvents: [],
   };
 }

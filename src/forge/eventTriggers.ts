@@ -9,7 +9,14 @@ import {
 } from '../domain';
 import { getJiraIssue, postIssueComment } from './jiraContext';
 import { computeAlertHash, parseJiraIssueToShocks } from './shockParser';
-import { loadPlantState, savePlantState, type PlantState } from './storage';
+import {
+  buildShockSignature,
+  isWithinCommentCooldown,
+  loadPlantState,
+  recordCommentCooldown,
+  savePlantState,
+  type PlantState,
+} from './storage';
 
 export interface JiraIssueEventPayload {
   selfGenerated?: boolean;
@@ -141,10 +148,17 @@ export async function processDisruptionIssue(
   state.activeLineId = line.id;
 
   const hash = computeAlertHash(line, updatedShocks, state.po);
+  const shockSignature = buildShockSignature(updatedShocks);
+  const nowMs = Date.now();
   const targetPoIssueKey = state.seeded?.poIssueKey ?? null;
   const issueDedupeKey = `issue:${issue.key}`;
-  const poAlreadyAlerted = targetPoIssueKey ? state.lastAlertHashes[targetPoIssueKey] === hash : true;
-  const issueAlreadyAlerted = state.lastAlertHashes[issueDedupeKey] === hash;
+  const poAlreadyAlerted = targetPoIssueKey
+    ? state.lastAlertHashes[targetPoIssueKey] === hash ||
+      isWithinCommentCooldown(state, targetPoIssueKey, shockSignature, nowMs)
+    : true;
+  const issueAlreadyAlerted =
+    state.lastAlertHashes[issueDedupeKey] === hash ||
+    isWithinCommentCooldown(state, issue.key, shockSignature, nowMs);
 
   if (issueAlreadyAlerted && poAlreadyAlerted) {
     await savePlantState(state);
@@ -174,11 +188,13 @@ export async function processDisruptionIssue(
   if (targetPoIssueKey && targetPoIssueKey !== issue.key && !poAlreadyAlerted) {
     await postIssueComment(targetPoIssueKey, commentParagraphs);
     state.lastAlertHashes[targetPoIssueKey] = hash;
+    recordCommentCooldown(state, targetPoIssueKey, shockSignature, nowMs);
     commentedKeys.push(targetPoIssueKey);
   }
   if (!issueAlreadyAlerted) {
     await postIssueComment(issue.key, commentParagraphs);
     state.lastAlertHashes[issueDedupeKey] = hash;
+    recordCommentCooldown(state, issue.key, shockSignature, nowMs);
     commentedKeys.push(issue.key);
   }
 

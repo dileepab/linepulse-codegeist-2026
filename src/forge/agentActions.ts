@@ -14,7 +14,7 @@ import {
 import { buildRiskAlertComment, processDisruptionIssue } from './eventTriggers';
 import { getJiraIssue, postIssueComment } from './jiraContext';
 import { parseJiraIssueToShocks } from './shockParser';
-import { loadPlantState, savePlantState, type PlantState } from './storage';
+import { buildShockSignature, loadPlantState, recordCommentCooldown, savePlantState, type PlantState } from './storage';
 
 export interface ActionRuntimeContext {
   jira?: {
@@ -98,7 +98,7 @@ function normalizeOperationId(rawId: string, line: ProductionLine): string {
   return hit ? hit.id : rawId;
 }
 
-function mergeShockLists(base: ShockEvent[], incoming: ShockEvent[]): ShockEvent[] {
+export function mergeShockLists(base: ShockEvent[], incoming: ShockEvent[]): ShockEvent[] {
   const byKey = new Map<string, ShockEvent>();
   for (const s of [...base, ...incoming]) {
     const key =
@@ -198,8 +198,11 @@ export async function commitLineRebalance(
   const targets = Array.from(
     new Set([state.seeded?.poIssueKey, options.issueKey?.trim()].filter((k): k is string => Boolean(k)))
   );
+  const shockSignature = buildShockSignature(shocks);
+  const nowMs = Date.now();
   for (const key of targets) {
     await postIssueComment(key, commentParagraphs);
+    recordCommentCooldown(state, key, shockSignature, nowMs);
     commentedIssueKeys.push(key);
   }
 
@@ -346,13 +349,14 @@ export async function rovoSimulateShock(payload?: ActionRequestPayload, context?
   };
 }
 
-/** Rovo/MCP Action 3: Produce Shift Handover & Fair Operator Bonus sheet in USD/LKR. */
-export async function rovoGetHandoverBrief(payload?: ActionRequestPayload, context?: ActionRuntimeContext) {
-  const { inputs } = extractInputs(payload, context);
-  const state = await loadPlantState();
-  const currencyRaw = asTrimmedString(inputs.currency)?.toUpperCase();
+/** Builds structured Shift Handover & Fair Operator Bonus payload shared by Rovo, MCP, and Jira fallback export. */
+export function buildHandoverBriefData(
+  state: PlantState,
+  options: { lineId?: string; currency?: string } = {}
+) {
+  const currencyRaw = asTrimmedString(options.currency)?.toUpperCase();
   const currency: Currency = currencyRaw === 'LKR' ? 'LKR' : currencyRaw === 'USD' ? 'USD' : state.currency;
-  const evalResult = evaluateScenario(state, { lineId: asTrimmedString(inputs.lineId) });
+  const evalResult = evaluateScenario(state, { lineId: asTrimmedString(options.lineId) });
   const fx = state.payroll.fxLkrPerUsd;
 
   const assignmentByOp = new Map<string, { operationName: string; machineId: string }>();
@@ -396,13 +400,59 @@ export async function rovoGetHandoverBrief(payload?: ActionRequestPayload, conte
         operationName: assign?.operationName ?? 'Unassigned',
         machineId: assign?.machineId ?? 'None',
         basePayUsd: toUsd(row.basePayLKR),
+        basePayLkr: row.basePayLKR,
         attendanceBonusUsd: toUsd(row.attendanceBonusLKR),
+        attendanceBonusLkr: row.attendanceBonusLKR,
         pieceBonusUsd: toUsd(row.teamBonusLKR),
+        pieceBonusLkr: row.teamBonusLKR,
         totalPayUsd: toUsd(row.totalLKR),
         totalPayLkr: row.totalLKR,
       };
     }),
   };
+}
+
+/** Rovo/MCP Action 3: Produce Shift Handover & Fair Operator Bonus sheet in USD/LKR. */
+export async function rovoGetHandoverBrief(payload?: ActionRequestPayload, context?: ActionRuntimeContext) {
+  const { inputs } = extractInputs(payload, context);
+  const state = await loadPlantState();
+  return buildHandoverBriefData(state, {
+    lineId: asTrimmedString(inputs.lineId),
+    currency: asTrimmedString(inputs.currency),
+  });
+}
+
+/** Posts structured Shift Handover & Fair Operator Bonus summary to a Jira PO or disruption issue (Jira-only compatible fallback). */
+export async function postHandoverComment(
+  state: PlantState,
+  options: { issueKey?: string; lineId?: string; currency?: string } = {}
+) {
+  const targetKey = asTrimmedString(options.issueKey) ?? state.seeded?.poIssueKey;
+  if (!targetKey) {
+    throw new Error('Seed a Jira demo or select an issue first before posting Shift Handover.');
+  }
+  const brief = buildHandoverBriefData(state, { lineId: options.lineId, currency: options.currency });
+  const isLkr = brief.currency === 'LKR';
+  const topRows = brief.operatorPayAndAssignments.slice(0, 6).map((row) => {
+    const pay = isLkr ? `LKR ${Math.round(row.totalPayLkr)}` : `$${row.totalPayUsd.toFixed(2)}`;
+    return `- ${row.operatorName}: ${row.operationName} [${row.machineId}] -> ${pay}`;
+  });
+  const totalWage = isLkr
+    ? `LKR ${Math.round(brief.shiftEconomics.totalWageBillLkr)}`
+    : `$${brief.shiftEconomics.totalWageBillUsd.toFixed(2)}`;
+  const bonusPool = isLkr
+    ? `LKR ${Math.round(brief.shiftEconomics.totalTeamBonusPoolLkr)}`
+    : `$${brief.shiftEconomics.totalTeamBonusPoolUsd.toFixed(2)}`;
+
+  await postIssueComment(targetKey, [
+    `[LinePulse Shift Handover & Fair Bonus Sheet] ${brief.lineName} (${brief.dataSource} data)`,
+    `Export Order: ${brief.poId} (Cutoff ${brief.cutoffDate}) | PO Risk: ${brief.poRiskAfterRebalance} | Output: ${brief.projectedOutputPerHour.toFixed(1)} pcs/h | Wait: ${brief.operatorWaitPct.toFixed(1)}% | Efficiency: ${brief.lineEfficiencyPct.toFixed(1)}%`,
+    `Shift Wage Bill (${brief.currency}): ${totalWage} | Team Bonus Pool: ${bonusPool}`,
+    `Station Roster (Top ${topRows.length} of ${brief.operatorPayAndAssignments.length} operators):`,
+    ...topRows,
+  ]);
+
+  return { posted: true, targetIssueKey: targetKey, brief };
 }
 
 /** Rovo/MCP Action 4: Apply optimal rebalance to Forge KVS and comment on Jira PO/trigger issues. */
@@ -485,9 +535,13 @@ export async function rovoPostIssuePlan(payload?: ActionRequestPayload, context?
   const targets = Array.from(
     new Set([issue.key, triggerResult.state.seeded?.poIssueKey].filter((k): k is string => Boolean(k)))
   );
+  const shockSignature = buildShockSignature(evalResult.shocks);
+  const nowMs = Date.now();
   for (const key of targets) {
     await postIssueComment(key, commentLines);
+    recordCommentCooldown(triggerResult.state, key, shockSignature, nowMs);
   }
+  await savePlantState(triggerResult.state);
 
   return {
     posted: true,

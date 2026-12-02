@@ -1,33 +1,81 @@
-# Codegeist 2026 — Garment Factory Process Automation (Atlassian Forge)
+# LinePulse — Apparel Execution Twin for Atlassian Jira & Rovo
 
-- **Contest URL:** https://codegeist2026.devpost.com/
-- **Deadline:** Dec 22, 2026 @ 12:00pm PST (Dec 23, 2026 @ 1:30am IST / Sri Lanka)
-- **Sri Lanka Eligibility:** Eligible (not on the excluded countries list).
+**Codegeist 2026** submission built on **Atlassian Forge** (**100% Runs on Atlassian**).
 
-## Critical Mandatory Requirement
+- **Primary Category:** Apps for Specialized Industries (Apparel & Garment Manufacturing)
+- **Bonus Targets:** Best Agents (`rovo:agent`) + Best MCP (`rovo:mcp`)
 
-Codegeist 2026 is **Atlassian's Forge hackathon**. To be eligible, the app **MUST be built on Atlassian's Forge platform** and integrate with at least one Atlassian product or capability:
-- **Jira**, **Confluence**, **Jira Service Management**, **Bitbucket**, **Teamwork Graph**, or **Rovo**.
+LinePulse turns reactive garment factory floor disruptions (machine breakdowns, operator absences, bottlenecks) logged in Jira into a **deterministic discrete-event Sewing Line Digital Twin**, helping industrial engineers and line supervisors rebalance stations in seconds, track export Purchase Order (PO) vessel cutoff risk, and share fair shift handover pay & bonus ledgers in **USD** and **LKR**.
 
-> Note on "300 Participant Prizes": The 300-winner Participation Prize is an **Atlassian Developer Swag Pack** (first-come, first-served), not cash. Cash prizes are:
-> - **Category Prizes (3 categories):** 1st **$15,000** | 2nd **$8,000** | 3rd **$5,000**
-> - **Bonus Cash Prizes ($1,500 × 6 winners each):** Best Rovo/Assignable Agents, Best Atlassian MCP app, Best Teamwork Graph app, Best Marketplace published app.
+---
 
-## Recommended Category & Architecture Fit
+## Install on Your Jira Cloud Site (Public Production Link)
 
-- **Primary Category:** **Apps for Specialized Industries** *(explicitly lists manufacturing)*
-- **Bonus Tracks to Target (Note: a submission can win at most 1 Grand Prize + 1 Bonus Prize):**
-  - **Primary Bonus — Best Agents (Rovo / Assignable Agents)** — `$1,500` (`rovo:agent` + `action`, assignable to Jira work items)
-  - **Secondary Bonus — Best app with Atlassian MCP** — `$1,500` (`rovo:mcp` + open-source `SKILL.md`)
-- **Dual-Use Strategy (Codegeist + Your Garment Factory):**
-  - Model each garment order / cutting batch / sewing line stage / QC inspection as **Jira work items** + tech packs / SOPs in **Confluence**.
-  - Build a **Forge Custom UI** production-floor dashboard (cutting → sewing → finishing line balance, operator waiting-time bottleneck detection, defect alerts).
-  - Add a **Rovo Agent + MCP tools** running 100% on Atlassian Forge (no external servers) that automatically detects line bottlenecks, suggests operator reassignments to eliminate waiting time, and posts action plans — reusable for your garment business afterward.
+Judges can install the deployed `production` version (`Runs on Atlassian` eligible, zero external egress, Jira-only permissions) onto any Jira Cloud site using this public installation link:
 
-See [WINNING_PLAN.md](./WINNING_PLAN.md) (v3.0).
+[Install LinePulse on Jira Cloud](https://developer.atlassian.com/console/install/6df7ad47-95f4-4a9a-9f80-a39d8250e9c2?signature=AYABeNX2%2FZB%2FTuwzB9S4IVrOJswAAAADAAdhd3Mta21zAEthcm46YXdzOmttczp1cy13ZXN0LTI6NzA5NTg3ODM1MjQzOmtleS83MDVlZDY3MC1mNTdjLTQxYjUtOWY5Yi1lM2YyZGNjMTQ2ZTcAuAECAQB4CxqLTo9l4lqXuFjNim1xJM%2Bp%2F3TVP9xHS2BrU5DRRucBxLjCBWGB2ykUWizNSNTieQAAAH4wfAYJKoZIhvcNAQcGoG8wbQIBADBoBgkqhkiG9w0BBwEwHgYJYIZIAWUDBAEuMBEEDPqh17N8pVVKuIWQfwIBEIA7cxEUxBx5vlozOONrNysc4rPyxs%2BL9YMOfyg5TZQQnYjy6JiEL9%2BNGkToXwThanochqyS6PRmqfvTVzsAB2F3cy1rbXMAS2Fybjphd3M6a21zOmV1LXdlc3QtMTo3MDk1ODc4MzUyNDM6a2V5LzQ2MzBjZTZiLTAwYzMtNGRlMi04NzdiLTYyN2UyMDYwZTVjYwC4AQICAHi9bVMAkme4qVQX1fQHo6ePw3H40A7cGfz7yrmSfBWMXgHQDnGKU8pfwDude%2FNo8a1%2FAAAAfjB8BgkqhkiG9w0BBwagbzBtAgEAMGgGCSqGSIb3DQEHATAeBglghkgBZQMEAS4wEQQMf5TAfSPU4gVIuTc8AgEQgDt8O3XdpMXJIGLn%2BN5xnGx3Ba1ZjbBhX4cRj5XGFZOU2IlJ%2BCR24Nyjmf2vE9y0YSk%2B4n4g06UhzygILwAHYXdzLWttcwBLYXJuOmF3czprbXM6dXMtZWFzdC0xOjcwOTU4NzgzNTI0MzprZXkvNmMxMjBiYTAtNGNkNS00OTg1LWI4MmUtNDBhMDQ5NTJjYzU3ALgBAgIAeDYASx0XCjkny4iLV6vz%2BKtEGSGT6kdt0QRpkn6D%2FlVEAUDEf%2B6ckd0sO%2F87TB9Xv84AAAB%2BMHwGCSqGSIb3DQEHBqBvMG0CAQAwaAYJKoZIhvcNAQcBMB4GCWCGSAFlAwQBLjARBAzr4Zb0Jp0d7gdQHZUCARCAO5T6mZk0WhzIum06heY8CvFuALBREC1Olra9GmwyS2wKnDQinmTKKnI13zP6STLYZ%2BD%2FjBTi4LzDJgLqAgAAAAAMAAAQAAAAAAAAAAAAAAAAAFYXm3PiNwu2kFUoruBjJu3%2F%2F%2F%2F%2FAAAAAQAAAAAAAAAAAAAAAQAAADJZI0WdmSIOCaDQTmuzmkdq64fipJn8EaawwSsngXbHbiDI8hWuoH%2FSPzckEweXNqOegGmd6DCGB2hNUjHdODHNxJo%3D&product=jira)
 
-## Required Submission Deliverables
+> **Scopes requested:** `read:jira-work`, `write:jira-work`, `storage:app` (Confluence scopes are intentionally omitted so Jira-only sites install without blocked consent).
 
-1. Forge app installation link for judges
-2. Public YouTube demo video (< 5 minutes)
-3. Category + Bonus prize declarations & Forge technical explanation
+---
+
+## 60-Second Judge Test Path
+
+1. **Open LinePulse in Jira:** From the left Jira sidebar under **Apps** (or from a Jira project sidebar), click **LinePulse**.
+2. **Seed Sample Apparel Floor Issues:** Choose any Jira project in the project selector dropdown (for example, `GP — Garment Production`) and click **Seed Jira Demo**. LinePulse creates an Export Order issue (e.g., `GP-1`, tracking `PO-2041`) and a morning Floor Disruption issue (e.g., `GP-2`, reporting `M-OL-02` machine breakdown + `Op-09` operator absence), then automatically runs an autonomous simulation and comments the rebalance plan back to Jira.
+3. **Inspect Before vs. After Rebalance & Interactive Flow DAG:** View KPI recovery (**Line Output pcs/h**, **Operator Wait Time %**, **VESSEL CUTOFF PO Risk**, and **Shift Economics USD/LKR**). Toggle **Baseline** vs. **Rebalanced** above the **Interactive Operation Flow DAG** SVG (`Neck rib tack` → `Thread trim, fold & pack`), or click any SVG station node to inspect machine, SMV, assigned operator, wait time, and max WIP queue. Click **Apply Rebalance** to persist the recovered station layout to Forge KVS and post a summary comment to the Jira PO.
+4. **Judge Custom Path (No Restart Needed):** Edit `Order Qty`, `Vessel Cutoff Date`, or any station's `SMV (MIN)` value, toggle custom **Absent Operators** (`Op-01`..`Op-15`) or **Machine Breakdowns**, and click **Run Custom Simulation** (or click **Reset** anytime to restore clean state).
+5. **Shift Handover & Fair Bonus Sheet:** Open the **Shift Handover & Fair Bonus Sheet** tab to inspect per-operator `BASE PAY`, `ATTENDANCE BONUS`, and `TEAM INCENTIVE` in **USD** and **LKR**, then click **Post Shift Handover to Jira PO** to publish the formatted handover sheet onto the active Jira PO issue.
+6. **In-Issue Context (`jira:issuePanel`):** Open any floor disruption issue (such as `GP-2`), click the **View app actions** icon (`LinePulse Floor Twin`) to launch **LinePulse Issue Twin** inline inside the Jira issue, and test **Analyze & Post Plan**, **Apply Rebalance**, or **Post Handover Sheet**.
+7. **Rovo Chat (`rovo:agent` + `rovo:mcp` + `rovo:skill`):** Open **Rovo Chat**, select the **LinePulse** agent, and prompt:
+   - `"Simulate M-OL-02 down and op-09 absent on Line A"`
+   - `"Will PO-2041 make Friday's vessel cutoff?"`
+
+---
+
+## Architecture & Runs on Atlassian Compliance
+
+- **Zero External Egress:** Simulation physics, line balancing heuristics, PO cutoff risk calculations, shift economics, and Forge KVS storage run entirely inside **Atlassian Forge** (`100% Runs on Atlassian`).
+- **Autonomous Jira Triggers + Loop Guard:** `src/forge/eventTriggers.ts` listens for Jira issue created, updated, and assigned events (`ignoreSelf: true`) with a 2-minute `(issueKey, shockSignature)` cooldown guard in `src/forge/storage.ts` (`COMMENT_COOLDOWN_MS = 120000`) to avoid duplicate bot comments.
+- **Rovo Agent, Actions, MCP & Skill Integration:**
+  - `manifest.yml` declares `rovo:agent` (`linepulse-agent`: `LinePulse`), `rovo:mcp` (`linepulse-mcp`: `LinePulse Apparel MCP`), `rovo:skill` (`skills/line-balancing/SKILL.md`), `jira:issuePanel` (`linepulse-issue-panel`), `jira:globalPage`, `jira:projectPage`, and `global:fullPage`.
+  - Five shared Forge `action` handlers in `src/forge/agentActions.ts` back both Rovo Chat agent invocations and MCP clients.
+  - **Jira UI Assignee Dropdown Note:** Pure Forge app accounts (`accountType: "app"`) appear in Jira's `/rest/api/3/user/assignable/search` API, while Jira's standard UI Assignee dropdown filters out app-type accounts (`rovo:agentConnector` requires an external remote HTTP A2A endpoint, which would violate zero-egress *Runs on Atlassian*). Accordingly, LinePulse supports floor issue automation via Jira issue event triggers (`avi:jira:assigned:issue` / created / updated), inline `jira:issuePanel` (`LinePulse Floor Twin`), Rovo Chat (`LinePulse` agent), and MCP (`LinePulse Apparel MCP`).
+- **Key Source Files:**
+  - `manifest.yml` — Forge modules, event triggers, Rovo agent/MCP/skill definitions, and permissions
+  - `src/index.ts` — Custom UI resolver handlers (`getDashboard`, custom simulation, rebalance commit, Jira sync/seed, issue panel & shift handover resolvers)
+  - `src/forge/agentActions.ts` — Shared Rovo Action & MCP tool handlers and Jira comment formatters
+  - `src/forge/eventTriggers.ts` — Autonomous Jira event ingestion and simulation comment triggers
+  - `src/forge/jiraContext.ts` — Jira REST helpers (`getJiraIssue` fallback + ADF comment builders)
+  - `src/forge/storage.ts` — `@forge/kvs` state persistence & 2-minute cooldown tracking
+  - `src/forge/demoSeeder.ts` — Idempotent `GP-1` / `GP-2` (and multi-project) Jira demo seeder
+  - `skills/line-balancing/SKILL.md` — Domain skill guidance for Crew-neck Tee apparel operations & balancing constraints
+  - `static/hello-world/src/` — React Custom UI (`App.jsx`, SVG DAG component, Shift Handover & Bonus Sheet tab, Issue Panel view)
+  - `assets/linepulse-icon.svg` — Bundled SVG icon asset for Jira Issue Panel
+
+---
+
+## Dataset Transparency
+
+This repository uses **representative apparel manufacturing data** (12 Crew-neck Basic Tee operations with representative SMVs, 15 cross-trained operators, machine pools, and illustrative USD/LKR wage parameters), explicitly labeled **`REPRESENTATIVE DATA`** in both the UI and Jira handover comments. No proprietary customer data, external telemetry streams, or credentials are bundled or transmitted externally.
+
+---
+
+## Local Development & Verification
+
+```bash
+# Build Custom UI static bundle
+npm --prefix static/hello-world run build
+
+# Run automated test suite (Vitest)
+npm test
+
+# Type-check TypeScript sources
+npm run typecheck
+
+# Validate Forge manifest and Runs on Atlassian compliance
+forge lint
+
+# Deploy (using Node 24)
+forge deploy --approve MAJOR_VERSION_RULE --non-interactive
+```

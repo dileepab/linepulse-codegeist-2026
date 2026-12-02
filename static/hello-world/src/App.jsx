@@ -1,24 +1,18 @@
 import React, { useEffect, useState } from 'react';
-import { invoke } from '@forge/bridge';
-
-function riskBadgeClass(status) {
-  if (status === 'ON_TRACK') return 'lp-badge lp-badge-green';
-  if (status === 'AT_RISK') return 'lp-badge lp-badge-amber';
-  return 'lp-badge lp-badge-red';
-}
-
-function formatMoney(amountLkr, currency, fxLkrPerUsd) {
-  if (amountLkr === null || amountLkr === undefined) return '—';
-  if (currency === 'LKR') {
-    return `LKR ${Math.round(amountLkr).toLocaleString()}`;
-  }
-  return `$${(amountLkr / fxLkrPerUsd).toFixed(2)}`;
-}
+import { invoke, view } from '@forge/bridge';
+import DagFlowGraph from './DagFlowGraph';
+import { formatMoney, riskBadgeClass } from './formatUtils';
+import HandoverTab from './HandoverTab';
+import IssuePanelView from './IssuePanelView';
 
 function App() {
   const [data, setData] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [actionNotice, setActionNotice] = useState('');
+  const [activeTab, setActiveTab] = useState('dag');
+  const [isIssuePanel, setIsIssuePanel] = useState(false);
+  const [panelIssueKey, setPanelIssueKey] = useState(null);
   const [smvDrafts, setSmvDrafts] = useState({});
   const [poQtyDraft, setPoQtyDraft] = useState('');
   const [poCutoffDraft, setPoCutoffDraft] = useState('');
@@ -33,11 +27,21 @@ function App() {
     setPoCutoffDraft(payload.po.cutoffDate);
   };
 
-  const callAction = async (fnName, payload) => {
+  const callAction = async (fnName, payload, refreshIssuePanel = false) => {
     setBusy(true);
     setError('');
+    setActionNotice('');
     try {
-      const res = await invoke(fnName, payload);
+      let res = await invoke(fnName, payload);
+      if (res && res.actionNotice) {
+        setActionNotice(res.actionNotice);
+      }
+      if ((isIssuePanel || refreshIssuePanel) && panelIssueKey && fnName !== 'getIssuePanelContext') {
+        res = await invoke('getIssuePanelContext', { issueKey: panelIssueKey });
+        if (fnName === 'applyRebalance') {
+          setActionNotice(`Rebalance applied & commented on linked PO / ${panelIssueKey}.`);
+        }
+      }
       setData(res);
       syncDraftsFromPayload(res);
     } catch (err) {
@@ -48,7 +52,32 @@ function App() {
   };
 
   useEffect(() => {
-    callAction('getDashboardState');
+    let cancelled = false;
+    (async () => {
+      try {
+        const ctx = await view.getContext();
+        const ext = ctx && ctx.extension ? ctx.extension : {};
+        const issueKey = ext.issue && ext.issue.key ? ext.issue.key : null;
+        const issueMode = ext.type === 'jira:issuePanel' || Boolean(issueKey);
+        if (!cancelled) {
+          setIsIssuePanel(issueMode);
+          setPanelIssueKey(issueKey);
+        }
+        const initialFn = issueMode ? 'getIssuePanelContext' : 'getDashboardState';
+        const res = await invoke(initialFn, issueKey ? { issueKey } : undefined);
+        if (!cancelled) {
+          setData(res);
+          syncDraftsFromPayload(res);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setError(err && err.message ? err.message : String(err));
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   if (!data) {
@@ -58,6 +87,23 @@ function App() {
           {error ? <div className="lp-error">{error}</div> : 'Loading LinePulse Execution Twin...'}
         </div>
       </div>
+    );
+  }
+
+  if (isIssuePanel) {
+    return (
+      <IssuePanelView
+        data={data}
+        busy={busy}
+        error={error}
+        actionNotice={actionNotice}
+        onRefresh={() => callAction('getIssuePanelContext', { issueKey: panelIssueKey }, true)}
+        onPostPlan={(issueKey) => callAction('postIssuePlan', { issueKey }, true)}
+        onApplyRebalance={(issueKey) => callAction('applyRebalance', { issueKey }, true)}
+        onPostHandover={(issueKey) =>
+          callAction('postHandoverToJira', { issueKey, lineId: data.activeLineId, currency: data.currency }, true)
+        }
+      />
     );
   }
 
@@ -210,6 +256,11 @@ function App() {
       </div>
 
       {error && <div className="lp-error">{error}</div>}
+      {actionNotice && (
+        <div className="lp-banner" style={{ background: '#e3fcef', color: '#006644', borderColor: '#abf5d1' }}>
+          <span>{actionNotice}</span>
+        </div>
+      )}
 
       {seeded && (
         <div className="lp-banner">
@@ -222,57 +273,95 @@ function App() {
         </div>
       )}
 
-      <div className="lp-kpis">
-        <div className="lp-card">
-          <div className="lp-kpi-label">Line Output (Before → After)</div>
-          <div className="lp-kpi-value">
-            {baseline.sim.outputPerHour.toFixed(1)} → {plan.after.sim.outputPerHour.toFixed(1)} pcs/h
-          </div>
-          <div className="lp-kpi-sub">
-            Shift Total: {baseline.sim.totalOutput} → {plan.after.sim.totalOutput} pcs (+
-            {economicsDiff.extraPieces} pcs)
-          </div>
-        </div>
-
-        <div className="lp-card">
-          <div className="lp-kpi-label">Operator Wait Time</div>
-          <div className="lp-kpi-value">
-            {baseline.sim.operatorWaitPct.toFixed(1)}% → {plan.after.sim.operatorWaitPct.toFixed(1)}%
-          </div>
-          <div className="lp-kpi-sub">
-            Line Efficiency: {baseline.sim.lineEfficiencyPct.toFixed(1)}% →{' '}
-            {plan.after.sim.lineEfficiencyPct.toFixed(1)}%
-          </div>
-        </div>
-
-        <div className="lp-card">
-          <div className="lp-kpi-label">
-            Vessel Cutoff ({po.id} · {po.cutoffDate})
-          </div>
-          <div className="lp-kpi-value">
-            <span className={riskBadgeClass(baseline.poRisk.status)}>{baseline.poRisk.status}</span>{' '}
-            → <span className={riskBadgeClass(afterPoRisk.status)}>{afterPoRisk.status}</span>
-          </div>
-          <div className="lp-kpi-sub">
-            Remaining: {Math.max(0, po.quantity - po.completedQty)} pcs · Slack:{' '}
-            {Number.isFinite(afterPoRisk.slackHours) ? `${afterPoRisk.slackHours.toFixed(1)}h` : '∞'}
-          </div>
-        </div>
-
-        <div className="lp-card">
-          <div className="lp-kpi-label">Shift Economics ({currency})</div>
-          <div className="lp-kpi-value">
-            +${economicsDiff.extraRevenueUSD.toFixed(2)} FOB
-          </div>
-          <div className="lp-kpi-sub">
-            Unit Labour:{' '}
-            {formatMoney(afterEconomics.labourCostPerPieceLKR, currency, fx)} · Bonus Pool:{' '}
-            {formatMoney(afterEconomics.teamIncentivePoolLKR, currency, fx)}
-          </div>
-        </div>
+      <div className="lp-tabs" role="tablist">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'dag'}
+          className={`lp-tab ${activeTab === 'dag' ? 'active' : ''}`}
+          onClick={() => setActiveTab('dag')}
+        >
+          Operations &amp; DAG Twin
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'handover'}
+          className={`lp-tab ${activeTab === 'handover' ? 'active' : ''}`}
+          onClick={() => setActiveTab('handover')}
+        >
+          Shift Handover &amp; Fair Bonus Sheet
+        </button>
       </div>
 
-      <div className="lp-grid-2">
+      {activeTab === 'handover' ? (
+        <HandoverTab
+          data={data}
+          busy={busy}
+          onPostHandover={(issueKey) =>
+            callAction('postHandoverToJira', { issueKey, lineId: activeLineId, currency })
+          }
+        />
+      ) : (
+        <>
+          <div className="lp-kpis">
+            <div className="lp-card">
+              <div className="lp-kpi-label">Line Output (Before → After)</div>
+              <div className="lp-kpi-value">
+                {baseline.sim.outputPerHour.toFixed(1)} → {plan.after.sim.outputPerHour.toFixed(1)} pcs/h
+              </div>
+              <div className="lp-kpi-sub">
+                Shift Total: {baseline.sim.totalOutput} → {plan.after.sim.totalOutput} pcs (+
+                {economicsDiff.extraPieces} pcs)
+              </div>
+            </div>
+
+            <div className="lp-card">
+              <div className="lp-kpi-label">Operator Wait Time</div>
+              <div className="lp-kpi-value">
+                {baseline.sim.operatorWaitPct.toFixed(1)}% → {plan.after.sim.operatorWaitPct.toFixed(1)}%
+              </div>
+              <div className="lp-kpi-sub">
+                Line Efficiency: {baseline.sim.lineEfficiencyPct.toFixed(1)}% →{' '}
+                {plan.after.sim.lineEfficiencyPct.toFixed(1)}%
+              </div>
+            </div>
+
+            <div className="lp-card">
+              <div className="lp-kpi-label">
+                Vessel Cutoff ({po.id} · {po.cutoffDate})
+              </div>
+              <div className="lp-kpi-value">
+                <span className={riskBadgeClass(baseline.poRisk.status)}>{baseline.poRisk.status}</span>{' '}
+                → <span className={riskBadgeClass(afterPoRisk.status)}>{afterPoRisk.status}</span>
+              </div>
+              <div className="lp-kpi-sub">
+                Remaining: {Math.max(0, po.quantity - po.completedQty)} pcs · Slack:{' '}
+                {Number.isFinite(afterPoRisk.slackHours) ? `${afterPoRisk.slackHours.toFixed(1)}h` : '∞'}
+              </div>
+            </div>
+
+            <div className="lp-card">
+              <div className="lp-kpi-label">Shift Economics ({currency})</div>
+              <div className="lp-kpi-value">
+                +${economicsDiff.extraRevenueUSD.toFixed(2)} FOB
+              </div>
+              <div className="lp-kpi-sub">
+                Unit Labour:{' '}
+                {formatMoney(afterEconomics.labourCostPerPieceLKR, currency, fx)} · Bonus Pool:{' '}
+                {formatMoney(afterEconomics.teamIncentivePoolLKR, currency, fx)}
+              </div>
+            </div>
+          </div>
+
+          <DagFlowGraph
+            activeLine={activeLine}
+            baseline={baseline}
+            plan={plan}
+            shocks={shocks}
+          />
+
+          <div className="lp-grid-2">
         <div className="lp-card">
           <div className="lp-section-title">
             <span>
@@ -447,6 +536,8 @@ function App() {
           </div>
         </div>
       </div>
+        </>
+      )}
     </div>
   );
 }

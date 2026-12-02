@@ -293,3 +293,100 @@ body {
   font-size: 11px;
   color: var(--muted);
 }
+
+.lp-tabs {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 14px;
+  border-bottom: 2px solid var(--border);
+  padding-bottom: 8px;
+}
+
+.lp-tab {
+  padding: 6px 14px;
+  border-radius: 5px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font-weight: 600;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.lp-tab.active {
+  background: var(--blue-bg);
+  color: var(--primary);
+  border-color: #b3d4ff;
+}
+
+.lp-segmented {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  overflow: hidden;
+}
+
+.lp-seg-btn {
+  padding: 5px 10px;
+  border: none;
+  background: #fafbfc;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.lp-seg-btn.active {
+  background: var(--red-bg);
+  color: var(--red-text);
+}
+
+.lp-seg-btn.active.after {
+  background: var(--green-bg);
+  color: var(--green-text);
+}
+
+.lp-dag-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  font-size: 11px;
+  margin-bottom: 10px;
+}
+
+.lp-dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  margin-right: 4px;
+}
+
+.lp-dot-red { background: #de350b; }
+.lp-dot-amber { background: #ff991f; }
+.lp-dot-green { background: #00875a; }
+
+.lp-dag-scroll {
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: #fafbfc;
+  padding: 6px;
+}
+
+.lp-dag-svg {
+  display: block;
+}
+
+.lp-dag-inspector {
+  margin-top: 10px;
+  padding: 9px 12px;
+  background: #f4f5f7;
+  border-radius: 6px;
+  font-size: 12px;
+}
+
+.lp-issue-shell {
+  padding: 10px 12px 20px;
+}

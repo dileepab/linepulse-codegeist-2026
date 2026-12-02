@@ -1,8 +1,11 @@
 import Resolver from '@forge/resolver';
 import { type Currency, type ProductionLine, type ProductionOrder, type ShockEvent } from './domain';
 import {
+  buildHandoverBriefData,
   commitLineRebalance,
   evaluateScenario,
+  mergeShockLists,
+  postHandoverComment,
   rovoApplyRebalance,
   rovoGetHandoverBrief,
   rovoGetPoStatus,
@@ -12,8 +15,8 @@ import {
 } from './forge/agentActions';
 import { resetEnterpriseDemo, seedEnterpriseDemo } from './forge/demoSeeder';
 import { handleJiraIssueTrigger, processDisruptionIssue, type JiraIssueEventPayload } from './forge/eventTriggers';
-import { listJiraProjects, searchOpenProjectIssues } from './forge/jiraContext';
-import { extractAdfText } from './forge/shockParser';
+import { getJiraIssue, listJiraProjects, searchOpenProjectIssues } from './forge/jiraContext';
+import { extractAdfText, parseJiraIssueToShocks } from './forge/shockParser';
 import { loadPlantState, savePlantState, type PlantState } from './forge/storage';
 
 const resolver = new Resolver();
@@ -45,6 +48,7 @@ function buildDashboardPayload(state: PlantState, projects: Awaited<ReturnType<t
       economicsDiff: evalResult.econDiff,
       afterPoRisk: evalResult.afterPoRisk,
     },
+    handoverBrief: buildHandoverBriefData(state, { lineId: evalResult.line.id, currency: state.currency }),
   };
 }
 
@@ -146,14 +150,107 @@ resolver.define<{
   return buildDashboardPayload(state, projects);
 });
 
-resolver.define('applyRebalance', async () => {
+resolver.define<{ issueKey?: string }>('applyRebalance', async ({ payload, context }) => {
   const state = await loadPlantState();
+  const contextIssueKey = (context as { extension?: { issue?: { key?: string } } })?.extension?.issue?.key;
   const committed = await commitLineRebalance(state, {
+    issueKey: payload?.issueKey ?? contextIssueKey,
     reason: 'Applied by floor supervisor from LinePulse dashboard.',
   });
   const projects = await listJiraProjects();
   return buildDashboardPayload(committed.state, projects);
 });
+
+resolver.define<{ issueKey?: string }>('getIssuePanelContext', async ({ payload, context }) => {
+  const state = await loadPlantState();
+  const issueKey =
+    payload?.issueKey ?? (context as { extension?: { issue?: { key?: string } } })?.extension?.issue?.key;
+  const projects = await listJiraProjects();
+  const dashboard = buildDashboardPayload(state, projects);
+  if (!issueKey) {
+    return { ...dashboard, issueContext: null };
+  }
+
+  const issue = await getJiraIssue(issueKey);
+  const parsed = parseJiraIssueToShocks(
+    {
+      summary: issue.fields.summary,
+      description: issue.fields.description,
+      labels: issue.fields.labels,
+    },
+    state.lines,
+    state.activeLineId
+  );
+  const combinedShocks = mergeShockLists(state.shocksByLine[parsed.lineId] ?? [], parsed.shocks);
+  const preview = evaluateScenario(state, {
+    lineId: parsed.lineId,
+    shocks: combinedShocks,
+    todayDate: todayUtcDate(),
+  });
+  const labels = issue.fields.labels ?? [];
+  const isPoIssue = labels.includes('linepulse-po') || issue.fields.summary.includes('[PO-');
+
+  return {
+    ...dashboard,
+    issueContext: {
+      issueKey: issue.key,
+      summary: issue.fields.summary,
+      labels,
+      statusName: issue.fields.status?.name ?? 'Open',
+      isPoIssue,
+      isDisruption: parsed.isDisruption,
+      lineId: preview.line.id,
+      lineName: preview.line.name,
+      parsedShocks: parsed.shocks,
+      combinedShocks,
+      beforeOutputPerHour: preview.plan.before.sim.outputPerHour,
+      afterOutputPerHour: preview.plan.after.sim.outputPerHour,
+      beforeWaitPct: preview.plan.before.sim.operatorWaitPct,
+      afterWaitPct: preview.plan.after.sim.operatorWaitPct,
+      beforeBottleneck: preview.plan.before.sim.bottleneckOperationId,
+      afterBottleneck: preview.plan.after.sim.bottleneckOperationId,
+      beforePoRisk: preview.beforePoRisk.status,
+      afterPoRisk: preview.afterPoRisk.status,
+      extraPieces: preview.econDiff.extraPieces,
+      extraRevenueUsd: preview.econDiff.extraRevenueUSD,
+      moves: preview.plan.moves,
+    },
+  };
+});
+
+resolver.define<{ issueKey?: string }>('postIssuePlan', async ({ payload, context }) => {
+  const issueKey =
+    payload?.issueKey ?? (context as { extension?: { issue?: { key?: string } } })?.extension?.issue?.key;
+  if (!issueKey) {
+    throw new Error('No active Jira issue key found.');
+  }
+  const result = await rovoPostIssuePlan({ issueKey });
+  const state = await loadPlantState();
+  const projects = await listJiraProjects();
+  return {
+    ...buildDashboardPayload(state, projects),
+    actionNotice: `Posted deterministic plan for ${issueKey} -> ${result.commentedIssueKeys.join(', ')}`,
+  };
+});
+
+resolver.define<{ issueKey?: string; lineId?: string; currency?: string }>(
+  'postHandoverToJira',
+  async ({ payload, context }) => {
+    const state = await loadPlantState();
+    const issueKey =
+      payload?.issueKey ?? (context as { extension?: { issue?: { key?: string } } })?.extension?.issue?.key;
+    const posted = await postHandoverComment(state, {
+      issueKey,
+      lineId: payload?.lineId,
+      currency: payload?.currency,
+    });
+    const projects = await listJiraProjects();
+    return {
+      ...buildDashboardPayload(state, projects),
+      actionNotice: `Shift Handover & Bonus Sheet posted to ${posted.targetIssueKey}.`,
+    };
+  }
+);
 
 resolver.define<{ projectKey?: string }>('syncJiraIssues', async ({ payload }) => {
   let state = await loadPlantState();

@@ -57,6 +57,7 @@ vi.mock('../../src/forge/jiraContext', async () => {
 });
 
 import {
+  postHandoverComment,
   rovoApplyRebalance,
   rovoGetHandoverBrief,
   rovoGetPoStatus,
@@ -64,6 +65,7 @@ import {
   rovoSimulateShock,
 } from '../../src/forge/agentActions';
 import { handleJiraIssueTrigger } from '../../src/forge/eventTriggers';
+import { isWithinCommentCooldown, recordCommentCooldown } from '../../src/forge/storage';
 
 describe('Rovo & MCP agentActions', () => {
   beforeEach(() => {
@@ -195,5 +197,33 @@ describe('Rovo & MCP agentActions', () => {
 
     await handleJiraIssueTrigger({ issue: { key: 'GP-2' } });
     expect(mocks.comments.map((c) => c.issueKey)).toEqual(['GP-2']);
+  });
+
+  it('enforces 2-minute per-(issue, shock) cooldown across manual action and webhook trigger', async () => {
+    const s = mocks.getState();
+    const now = Date.now();
+    recordCommentCooldown(s, 'GP-2', 'A:op-09|M:M-OL-02', now);
+    expect(isWithinCommentCooldown(s, 'GP-2', 'A:op-09|M:M-OL-02', now + 30_000)).toBe(true);
+    expect(isWithinCommentCooldown(s, 'GP-2', 'A:op-09|M:M-OL-02', now + 121_000)).toBe(false);
+
+    // Explicitly invoking rovoPostIssuePlan sets cooldown so an immediate follow-up trigger skips cleanly.
+    await rovoPostIssuePlan({ issueKey: 'GP-2' });
+    const countAfterManual = mocks.comments.length;
+    const latestState = mocks.getState();
+    latestState.lastAlertHashes = {}; // Even if hash was cleared, 2-min cooldown stops echo!
+    mocks.setState(latestState);
+
+    await handleJiraIssueTrigger({ issue: { key: 'GP-2' } });
+    expect(mocks.comments).toHaveLength(countAfterManual);
+  });
+
+  it('posts structured Shift Handover & Bonus Sheet comment to linked Jira PO', async () => {
+    const s = mocks.getState();
+    const res = await postHandoverComment(s, { currency: 'LKR' });
+    expect(res.posted).toBe(true);
+    expect(res.targetIssueKey).toBe('GP-1');
+    expect(mocks.comments).toHaveLength(1);
+    expect(mocks.comments[0]!.paragraphs[0]).toContain('[LinePulse Shift Handover & Fair Bonus Sheet]');
+    expect(mocks.comments[0]!.paragraphs.join('\n')).toContain('LKR');
   });
 });

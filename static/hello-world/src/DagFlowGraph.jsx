@@ -1,0 +1,284 @@
+import React, { useMemo, useState } from 'react';
+
+function buildLayout(operations) {
+  const byId = new Map(operations.map((op) => [op.id, op]));
+  const memo = new Map();
+
+  const levelOf = (id, trail = new Set()) => {
+    if (memo.has(id)) return memo.get(id);
+    if (trail.has(id)) return 0;
+    const op = byId.get(id);
+    if (!op || op.predecessors.length === 0) {
+      memo.set(id, 0);
+      return 0;
+    }
+    const nextTrail = new Set(trail);
+    nextTrail.add(id);
+    const maxPred = Math.max(...op.predecessors.map((p) => levelOf(p, nextTrail)));
+    const lvl = maxPred + 1;
+    memo.set(id, lvl);
+    return lvl;
+  };
+
+  const columns = new Map();
+  for (const op of operations) {
+    const col = levelOf(op.id);
+    if (!columns.has(col)) columns.set(col, []);
+    columns.get(col).push(op);
+  }
+
+  const nodeW = 152;
+  const nodeH = 66;
+  const gapX = 44;
+  const gapY = 20;
+  const padX = 16;
+  const padY = 18;
+
+  const maxRows = Math.max(1, ...Array.from(columns.values()).map((c) => c.length));
+  const totalCols = Math.max(1, columns.size);
+  const svgW = padX * 2 + totalCols * nodeW + Math.max(0, totalCols - 1) * gapX;
+  const svgH = padY * 2 + maxRows * nodeH + Math.max(0, maxRows - 1) * gapY;
+
+  const coords = new Map();
+  for (const [col, list] of columns.entries()) {
+    const colHeight = list.length * nodeH + Math.max(0, list.length - 1) * gapY;
+    const startY = (svgH - colHeight) / 2;
+    list.forEach((op, idx) => {
+      coords.set(op.id, {
+        x: padX + col * (nodeW + gapX),
+        y: startY + idx * (nodeH + gapY),
+        w: nodeW,
+        h: nodeH,
+      });
+    });
+  }
+
+  return { coords, svgW, svgH };
+}
+
+export default function DagFlowGraph({
+  activeLine,
+  baseline,
+  plan,
+  shocks,
+}) {
+  const [mode, setMode] = useState('before');
+  const [selectedOpId, setSelectedOpId] = useState(null);
+
+  const operations = activeLine.style.operations;
+  const layout = useMemo(() => buildLayout(operations), [operations]);
+
+  const simData = mode === 'before' ? baseline.sim : plan.after.sim;
+  const lineView = mode === 'before' ? activeLine : plan.after.line;
+  const bottleneckId = simData.bottleneckOperationId;
+
+  const capMap = useMemo(() => {
+    const targetRate = simData.outputPerHour;
+    const byOp = {};
+    for (const op of operations) {
+      const stations = lineView.assignments.filter((a) => a.operationId === op.id);
+      const simStations = simData.stations.filter((s) => s.operationId === op.id);
+      const waitMin =
+        simStations.reduce((acc, s) => acc + s.starvedSec + s.blockedSec, 0) / 60;
+      const piecesPerHour =
+        simStations.length > 0
+          ? simStations.reduce((acc, s) => acc + s.pieces, 0) / (lineView.shiftMinutes / 60)
+          : 0;
+      const capObj = mode === 'before' ? baseline.capacity.perOperation[op.id] : null;
+      const theoreticalRate = capObj ? capObj.piecesPerHour : piecesPerHour;
+      const opSim = simData.operations.find((o) => o.operationId === op.id);
+      byOp[op.id] = {
+        stationsCount: stations.length,
+        assignments: stations,
+        rate: theoreticalRate,
+        waitMin,
+        maxQueue: opSim ? opSim.maxQueue : 0,
+        isZero: stations.length === 0 || (mode === 'before' && capObj && capObj.piecesPerHour === 0) || piecesPerHour === 0,
+        isBottleneck: op.id === bottleneckId,
+        isTight: targetRate > 0 && theoreticalRate > 0 && theoreticalRate <= targetRate * 1.12,
+      };
+    }
+    return byOp;
+  }, [operations, lineView, simData, baseline, mode, bottleneckId]);
+
+  const activeNodeId =
+    selectedOpId && operations.some((o) => o.id === selectedOpId) ? selectedOpId : bottleneckId;
+  const selectedOp = operations.find((o) => o.id === activeNodeId) || operations[0];
+  const selectedStats = selectedOp ? capMap[selectedOp.id] : null;
+  const opNamesById = new Map(activeLine.operators.map((op) => [op.id, op.name]));
+
+  const hasMoves = plan.moves.length > 0;
+  const effectiveAfterRate = plan.after.sim.outputPerHour;
+  const effectiveBeforeRate = baseline.sim.outputPerHour;
+
+  return (
+    <div className="lp-card" style={{ marginBottom: '16px' }}>
+      <div className="lp-section-title">
+        <div>
+          <span>Interactive Operation Flow DAG — </span>
+          <code>{activeLine.style.name}</code>
+          <span className="lp-kpi-sub" style={{ marginLeft: '10px' }}>
+            {mode === 'before'
+              ? `Before: ${effectiveBeforeRate.toFixed(1)} pcs/h · Bottleneck: ${bottleneckId}`
+              : `After Rebalance: ${effectiveAfterRate.toFixed(1)} pcs/h · Bottleneck: ${bottleneckId}`}
+          </span>
+        </div>
+
+        <div className="lp-controls">
+          <div className="lp-segmented">
+            <button
+              type="button"
+              className={`lp-seg-btn ${mode === 'before' ? 'active' : ''}`}
+              onClick={() => setMode('before')}
+            >
+              Baseline ({effectiveBeforeRate.toFixed(1)} pcs/h)
+            </button>
+            <button
+              type="button"
+              className={`lp-seg-btn ${mode === 'after' ? 'active after' : ''}`}
+              onClick={() => setMode('after')}
+            >
+              Rebalanced ({effectiveAfterRate.toFixed(1)} pcs/h)
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div className="lp-dag-legend">
+        <span><i className="lp-dot lp-dot-red" /> Zero / Bottleneck</span>
+        <span><i className="lp-dot lp-dot-amber" /> Tight / Starving</span>
+        <span><i className="lp-dot lp-dot-green" /> Flowing / Balanced</span>
+        <span className="lp-kpi-sub">
+          {shocks.length > 0 ? `${shocks.length} active floor shock(s)` : 'Nominal line conditions'}
+          {hasMoves && mode === 'before' ? ' — switch to Rebalanced to watch bottleneck recover' : ''}
+        </span>
+      </div>
+
+      <div className="lp-dag-scroll">
+        <svg
+          width={layout.svgW}
+          height={layout.svgH}
+          viewBox={`0 0 ${layout.svgW} ${layout.svgH}`}
+          className="lp-dag-svg"
+          role="img"
+          aria-label="Sewing line operation dependency graph"
+        >
+          <defs>
+            <marker
+              id="lp-arrow"
+              viewBox="0 0 10 10"
+              refX="8"
+              refY="5"
+              markerWidth="6"
+              markerHeight="6"
+              orient="auto-start-reverse"
+            >
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#7a869a" />
+            </marker>
+          </defs>
+
+          {operations.flatMap((op) => {
+            const toBox = layout.coords.get(op.id);
+            if (!toBox) return [];
+            return op.predecessors.map((predId) => {
+              const fromBox = layout.coords.get(predId);
+              if (!fromBox) return null;
+              const x1 = fromBox.x + fromBox.w;
+              const y1 = fromBox.y + fromBox.h / 2;
+              const x2 = toBox.x - 2;
+              const y2 = toBox.y + toBox.h / 2;
+              const midX = (x1 + x2) / 2;
+              const d = `M ${x1} ${y1} C ${midX} ${y1}, ${midX} ${y2}, ${x2} ${y2}`;
+              const isEdgeHot =
+                capMap[predId]?.isZero || capMap[op.id]?.isBottleneck;
+              return (
+                <path
+                  key={`${predId}->${op.id}`}
+                  d={d}
+                  fill="none"
+                  stroke={isEdgeHot && mode === 'before' ? '#de350b' : '#97a0af'}
+                  strokeWidth={isEdgeHot && mode === 'before' ? 2.2 : 1.6}
+                  strokeDasharray={mode === 'after' ? '5 3' : undefined}
+                  markerEnd="url(#lp-arrow)"
+                />
+              );
+            });
+          })}
+
+          {operations.map((op) => {
+            const box = layout.coords.get(op.id);
+            if (!box) return null;
+            const st = capMap[op.id];
+            const isSelected = op.id === activeNodeId;
+
+            let fill = '#e3fcef';
+            let stroke = '#00875a';
+            let textCol = '#006644';
+            if (st.isZero || st.isBottleneck) {
+              if (mode === 'after' && !st.isZero) {
+                fill = '#fffae6';
+                stroke = '#ff991f';
+                textCol = '#974f0c';
+              } else {
+                fill = '#ffebe6';
+                stroke = '#de350b';
+                textCol = '#bf2600';
+              }
+            } else if (st.isTight) {
+              fill = '#fffae6';
+              stroke = '#ff991f';
+              textCol = '#974f0c';
+            }
+
+            const shortName = op.name.length > 21 ? `${op.name.slice(0, 19)}…` : op.name;
+
+            return (
+              <g
+                key={op.id}
+                transform={`translate(${box.x}, ${box.y})`}
+                style={{ cursor: 'pointer' }}
+                onClick={() => setSelectedOpId(op.id)}
+              >
+                <rect
+                  width={box.w}
+                  height={box.h}
+                  rx="8"
+                  fill={fill}
+                  stroke={isSelected ? '#0052cc' : stroke}
+                  strokeWidth={isSelected ? 2.6 : 1.5}
+                />
+                <text x="10" y="19" fontSize="11" fontWeight="700" fill="#172b4d">
+                  {shortName}
+                </text>
+                <text x="10" y="36" fontSize="10" fill="#5e6c84">
+                  {op.machineType} · {op.smvMin.toFixed(2)}m · {st.stationsCount} stn
+                </text>
+                <text x="10" y="53" fontSize="10.5" fontWeight="700" fill={textCol}>
+                  {st.rate.toFixed(1)} pcs/h · WIP {st.maxQueue}
+                </text>
+              </g>
+            );
+          })}
+        </svg>
+      </div>
+
+      {selectedOp && selectedStats && (
+        <div className="lp-dag-inspector">
+          <div>
+            <strong>Selected Station: {selectedOp.name}</strong> ({selectedOp.id}) · Machine{' '}
+            <code>{selectedOp.machineType}</code> · SMV {selectedOp.smvMin} min
+          </div>
+          <div className="lp-kpi-sub" style={{ marginTop: '4px' }}>
+            Assigned ({mode}):{' '}
+            {selectedStats.assignments.length === 0
+              ? 'None (starving downstream operations)'
+              : selectedStats.assignments
+                  .map((a) => `${opNamesById.get(a.operatorId) || a.operatorId} @ ${a.machineId}`)
+                  .join(', ')}{' '}
+            · Wait: {selectedStats.waitMin.toFixed(1)} min · Max WIP Queue: {selectedStats.maxQueue}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

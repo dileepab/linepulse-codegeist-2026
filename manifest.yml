@@ -18,6 +18,14 @@ modules:
       resource: main
       resolver:
         function: resolver
+  jira:issuePanel:
+    - key: linepulse-issue-panel
+      title: LinePulse Floor Twin
+      resource: main
+      resolver:
+        function: resolver
+      viewportSize: large
+      icon: resource:assets;linepulse-icon.svg
   trigger:
     - key: linepulse-jira-issue-trigger
       events:
@@ -191,6 +199,8 @@ resources:
     path: static/hello-world/build
     tunnel:
       port: 3000
+  - key: assets
+    path: assets
 permissions:
   scopes:
     - read:jira-work
