@@ -106,7 +106,14 @@ export default function HandoverTab({
                   <td>
                     <strong>{row.operatorName}</strong>
                   </td>
-                  <td>{row.operationName}</td>
+                  <td>
+                    {row.isCoupled && (
+                      <span className="lp-badge lp-badge-purple" style={{ marginRight: '6px' }}>
+                        Couple O:P
+                      </span>
+                    )}
+                    {row.operationName}
+                  </td>
                   <td>
                     <code>{row.machineId}</code>
                   </td>

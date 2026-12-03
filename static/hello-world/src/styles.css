@@ -395,3 +395,264 @@ body {
 .lp-issue-shell {
   padding: 10px 12px 20px;
 }
+
+.lp-preset-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  background: #ffffff;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.lp-preset-pill {
+  padding: 6px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: #f4f5f7;
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.lp-preset-pill.active {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #ffffff;
+}
+
+.lp-steps-guide {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.lp-step-box {
+  background: #ffffff;
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--primary);
+  border-radius: 6px;
+  padding: 8px 12px;
+  font-size: 12px;
+}
+
+.lp-step-num {
+  display: inline-block;
+  font-size: 10px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--primary);
+  margin-bottom: 2px;
+}
+
+.lp-gsd-summary-grid {
+  display: grid;
+  grid-template-columns: 1.15fr 1fr;
+  gap: 14px;
+  margin-bottom: 16px;
+}
+
+@media (max-width: 900px) {
+  .lp-steps-guide,
+  .lp-gsd-summary-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.lp-gsd-kv-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.lp-gsd-kv {
+  background: #f4f5f7;
+  border-radius: 6px;
+  padding: 8px 10px;
+}
+
+.lp-gsd-kv-lbl {
+  font-size: 10px;
+  color: var(--muted);
+  text-transform: uppercase;
+  font-weight: 700;
+}
+
+.lp-gsd-kv-val {
+  font-size: 16px;
+  font-weight: 800;
+  margin-top: 2px;
+}
+
+.lp-target-highlight {
+  background: #dfe1e6;
+  font-weight: 800;
+}
+
+.lp-badge-purple {
+  background: #eae6ff;
+  color: #403294;
+}
+
+.lp-move-item.couple {
+  border-left-color: #6554c0;
+  background: #f8f7ff;
+}
+
+.lp-uline-board {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #fafbfc;
+  padding: 12px;
+}
+
+.lp-uline-flow-label {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+  margin: 4px 0 8px;
+}
+
+.lp-uline-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.lp-uline-turn-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  margin: 4px 0 10px;
+}
+
+.lp-uline-turn-hint {
+  font-size: 10px;
+  font-weight: 800;
+  color: var(--primary);
+  margin-bottom: 4px;
+}
+
+.lp-uline-seat {
+  min-width: 118px;
+  max-width: 150px;
+  flex: 1 1 122px;
+  text-align: left;
+  padding: 7px 8px;
+  border-radius: 6px;
+  border: 1.5px solid #dfe1e6;
+  background: #ffffff;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.lp-uline-seat.selected {
+  outline: 2px solid var(--primary);
+}
+
+.lp-uline-seat.lp-uline-active {
+  border-color: #57d9a3;
+  background: #f3fef8;
+}
+
+.lp-uline-seat.lp-uline-bottleneck {
+  border-color: #ffab00;
+  background: #fffae6;
+}
+
+.lp-uline-seat.lp-uline-down {
+  border-color: #ff5630;
+  background: #ffebe6;
+}
+
+.lp-uline-seat.lp-uline-spare {
+  border-style: dashed;
+  background: #f4f5f7;
+  opacity: 0.85;
+}
+
+.lp-uline-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 10px;
+  margin-bottom: 2px;
+}
+
+.lp-uline-code {
+  font-weight: 800;
+  color: #172b4d;
+  background: rgba(9, 30, 66, 0.08);
+  padding: 1px 5px;
+  border-radius: 3px;
+}
+
+.lp-uline-id {
+  color: var(--muted);
+}
+
+.lp-uline-seq {
+  font-size: 12px;
+  font-weight: 800;
+  color: #0747a6;
+}
+
+.lp-uline-opname {
+  font-size: 10px;
+  color: #42526e;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-bottom: 3px;
+}
+
+.lp-uline-worker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  font-size: 10px;
+  font-weight: 700;
+  color: #172b4d;
+}
+
+.lp-uline-couple {
+  display: inline-block;
+  background: #eae6ff;
+  color: #403294;
+  font-size: 9px;
+  font-weight: 800;
+  padding: 1px 5px;
+  border-radius: 3px;
+}
+
+.lp-uline-spare-lbl {
+  font-size: 10px;
+  color: var(--muted);
+}
+
+.lp-gsd-machines-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+  font-size: 11px;
+}
+
+.lp-gsd-mchip {
+  background: #f4f5f7;
+  padding: 2px 7px;
+  border-radius: 4px;
+}

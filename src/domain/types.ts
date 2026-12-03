@@ -1,12 +1,24 @@
 export type Currency = 'USD' | 'LKR';
 
-export type MachineType = 'SNLS' | 'OVERLOCK' | 'FLATLOCK' | 'BARTACK' | 'QC' | 'MANUAL';
+export type MachineType =
+  | 'SNLS'
+  | 'DNLS'
+  | 'OVERLOCK'
+  | 'FLATLOCK'
+  | 'ZIGZAG'
+  | 'BARTACK'
+  | 'QC'
+  | 'MANUAL';
 
 export interface Operation {
   id: string;
   name: string;
   smvMin: number;
   machineType: MachineType;
+  /** Optional GSD machine code shown on floor sheets (e.g. OL1N, OL2N, 2NOL, ZZAG, BTMC, DNFC, NLAT, TABLE, MANU) */
+  machineCode?: string;
+  /** Optional 1-based GSD operation sequence number */
+  seqNo?: number;
   predecessors: string[];
   /** Default 0; valid range 0..0.5 */
   reworkRate?: number;
@@ -28,12 +40,15 @@ export interface Operator {
 export interface Machine {
   id: string;
   type: MachineType;
+  machineCode?: string;
 }
 
 export interface Assignment {
   operatorId: string;
   operationId: string;
   machineId: string;
+  /** Fraction of shift capacity dedicated to this station (default 1.0; valid (0, 1]) */
+  share?: number;
 }
 
 export interface ProductionLine {

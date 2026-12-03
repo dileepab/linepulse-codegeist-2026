@@ -147,6 +147,7 @@ export function evaluateScenario(
   return {
     line,
     shocks,
+    effective,
     po,
     today,
     capacity,
@@ -402,13 +403,20 @@ export function buildHandoverBriefData(
   const evalResult = evaluateScenario(state, { lineId: asTrimmedString(options.lineId) });
   const fx = state.payroll.fxLkrPerUsd;
 
-  const assignmentByOp = new Map<string, { operationName: string; machineId: string }>();
+  const assignmentByOp = new Map<string, { operationNames: string[]; machineIds: string[] }>();
   for (const a of evalResult.plan.after.line.assignments) {
     const op = evalResult.plan.after.line.style.operations.find((o) => o.id === a.operationId);
-    assignmentByOp.set(a.operatorId, {
-      operationName: op?.name ?? a.operationId,
-      machineId: a.machineId,
-    });
+    const baseName = op?.name ?? a.operationId;
+    const shareLabel =
+      a.share !== undefined && a.share < 0.999
+        ? `${baseName} (${Math.round(a.share * 100)}%)`
+        : baseName;
+    const prev = assignmentByOp.get(a.operatorId) ?? { operationNames: [], machineIds: [] };
+    prev.operationNames.push(shareLabel);
+    if (!prev.machineIds.includes(a.machineId)) {
+      prev.machineIds.push(a.machineId);
+    }
+    assignmentByOp.set(a.operatorId, prev);
   }
   const opNameById = new Map(evalResult.plan.after.line.operators.map((op) => [op.id, op.name]));
   const toUsd = (lkr: number) => Number(toCurrency(lkr, 'USD', fx).toFixed(2));
@@ -440,8 +448,11 @@ export function buildHandoverBriefData(
       return {
         operatorId: row.operatorId,
         operatorName: opNameById.get(row.operatorId) ?? row.operatorId,
-        operationName: assign?.operationName ?? 'Unassigned',
-        machineId: assign?.machineId ?? 'None',
+        operationName:
+          assign && assign.operationNames.length > 0 ? assign.operationNames.join(' + ') : 'Unassigned',
+        machineId:
+          assign && assign.machineIds.length > 0 ? assign.machineIds.join(' + ') : 'None',
+        isCoupled: Boolean(assign && assign.operationNames.length > 1),
         basePayUsd: toUsd(row.basePayLKR),
         basePayLkr: row.basePayLKR,
         attendanceBonusUsd: toUsd(row.attendanceBonusLKR),

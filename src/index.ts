@@ -1,5 +1,15 @@
 import Resolver from '@forge/resolver';
-import { type Currency, type ProductionLine, type ProductionOrder, type ShockEvent } from './domain';
+import {
+  DEMO_SHOCKS,
+  GSD_DEMO_SHOCKS_BY_LINE,
+  computeGsdMetrics,
+  createDemoPo,
+  createLineDemoPo,
+  type Currency,
+  type ProductionLine,
+  type ProductionOrder,
+  type ShockEvent,
+} from './domain';
 import {
   buildHandoverBriefData,
   commitLineRebalance,
@@ -62,6 +72,9 @@ function buildDashboardPayload(state: PlantState, projects: Awaited<ReturnType<t
       economicsDiffVsNaive: evalResult.econDiffVsNaive,
       afterPoRisk: evalResult.afterPoRisk,
     },
+    gsdBaseline: computeGsdMetrics(evalResult.line, evalResult.effective.presentOperatorIds),
+    gsdAfter: computeGsdMetrics(evalResult.plan.after.line, evalResult.effective.presentOperatorIds),
+    sampleShocks: GSD_DEMO_SHOCKS_BY_LINE[evalResult.line.id] ?? DEMO_SHOCKS,
     handoverBrief: buildHandoverBriefData(state, { lineId: evalResult.line.id, currency: state.currency }),
   };
 }
@@ -88,10 +101,22 @@ resolver.define<{ projectKey: string }>('selectProject', async ({ payload }) => 
   return buildDashboardPayload(state, projects);
 });
 
-resolver.define<{ lineId: string }>('selectLine', async ({ payload }) => {
+resolver.define<{ lineId: string; withSampleShocks?: boolean }>('selectLine', async ({ payload }) => {
   const state = await loadPlantState();
   if (state.lines.some((l) => l.id === payload.lineId)) {
     state.activeLineId = payload.lineId;
+    if (!state.poCutoffCustom) {
+      const nextPo =
+        createLineDemoPo(payload.lineId, state.po.cutoffDate) ??
+        { ...createDemoPo(todayUtcDate(), 3), cutoffDate: state.po.cutoffDate };
+      state.po = nextPo;
+    }
+    if (payload.withSampleShocks) {
+      ensureShockBuckets(state);
+      const samples = GSD_DEMO_SHOCKS_BY_LINE[payload.lineId] ?? DEMO_SHOCKS;
+      state.manualShocksByLine![payload.lineId] = samples.map((s) => ({ ...s }));
+      recomputeLineShocks(state, payload.lineId);
+    }
     await savePlantState(state);
   }
   const projects = await listJiraProjects();
@@ -106,12 +131,12 @@ resolver.define<{ currency: Currency }>('setCurrency', async ({ payload }) => {
   return buildDashboardPayload(state, projects);
 });
 
-resolver.define<{ projectKey: string }>('seedDemoScenario', async ({ payload }) => {
+resolver.define<{ projectKey: string; lineId?: string }>('seedDemoScenario', async ({ payload }) => {
   const projectKey = payload?.projectKey;
   if (!projectKey) {
     throw new Error('Select a Jira project before seeding demo data.');
   }
-  const state = await seedEnterpriseDemo(projectKey, todayUtcDate());
+  const state = await seedEnterpriseDemo(projectKey, todayUtcDate(), payload?.lineId);
   const projects = await listJiraProjects();
   return buildDashboardPayload(state, projects);
 });
