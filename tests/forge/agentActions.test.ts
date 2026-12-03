@@ -57,6 +57,7 @@ vi.mock('../../src/forge/jiraContext', async () => {
 });
 
 import {
+  commitLineRebalance,
   postHandoverComment,
   rovoApplyRebalance,
   rovoGetHandoverBrief,
@@ -311,5 +312,26 @@ describe('Rovo & MCP agentActions', () => {
     expect(poCommentText).toContain('Naive Fix (Machine Swap Only)');
     // 3400 pcs remaining over 3 working days (24h) at 89 pcs/h needs 38.2h -> LATE!
     expect(poCommentText).toMatch(/After LinePulse Rebalance:.*PO Risk: LATE/);
+  });
+
+  it('commits rebalance onto explicit lineId without mutating a different activeLineId', async () => {
+    const s = mocks.getState();
+    s.activeLineId = LINE_A.id;
+    s.shocksByLine['line-gsd-brief'] = [
+      { type: 'MACHINE_DOWN', machineId: 'sn-M-FL-04' },
+      { type: 'ABSENT', operatorId: 'sn-op-08' },
+    ];
+    const lineABefore = JSON.stringify(s.lines.find((l) => l.id === LINE_A.id));
+
+    const committed = await commitLineRebalance(s, {
+      lineId: 'line-gsd-brief',
+      issueKey: 'GP-5',
+      reason: 'Applied from Jira Issue Panel',
+    });
+
+    expect(committed.line.id).toBe('line-gsd-brief');
+    expect(committed.commentedIssueKeys).toContain('GP-5');
+    expect(JSON.stringify(committed.state.lines.find((l) => l.id === LINE_A.id))).toBe(lineABefore);
+    expect(committed.plan.moves.some((m) => m.kind === 'COUPLE')).toBe(true);
   });
 });

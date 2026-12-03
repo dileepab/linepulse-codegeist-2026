@@ -5,6 +5,7 @@ import {
   REPRESENTATIVE_PAYROLL,
   addWorkingDays,
   createDemoPo,
+  createLineDemoPo,
   workingDaysBetween,
   type Currency,
   type PayrollConfig,
@@ -184,7 +185,7 @@ export function createInitialPlantState(
 
 /**
  * Loads persisted PlantState from Forge KVS, initializing defaults on first run,
- * migrating newly added GSD preset lines, and auto-healing stale relative PO cutoff dates.
+ * migrating newly added or legacy GSD preset lines, and auto-healing stale relative PO cutoff dates.
  */
 export async function loadPlantState(
   todayDate: string = new Date().toISOString().slice(0, 10)
@@ -192,11 +193,32 @@ export async function loadPlantState(
   const existing = await kvs.get<PlantState>(STATE_KEY);
   if (existing && existing.version === 1 && Array.isArray(existing.lines) && existing.lines.length > 0) {
     let dirty = false;
+    const presetById = new Map(PLANT_PRESET.lines.map((l) => [l.id, l]));
+    existing.lines = existing.lines.map((l) => {
+      if (l.id.startsWith('line-gsd-')) {
+        const replacement = presetById.get(l.id);
+        if (replacement && l.style?.styleId !== replacement.style.styleId) {
+          dirty = true;
+          return cloneJson(replacement);
+        }
+      }
+      return l;
+    });
     const existingIds = new Set(existing.lines.map((l) => l.id));
     for (const presetLine of PLANT_PRESET.lines) {
       if (!existingIds.has(presetLine.id)) {
         existing.lines.push(cloneJson(presetLine));
         dirty = true;
+      }
+    }
+    if (existing.po && existing.po.lineId.startsWith('line-gsd-')) {
+      const targetPreset = presetById.get(existing.po.lineId);
+      if (targetPreset && existing.po.styleId !== targetPreset.style.styleId) {
+        const updatedPo = createLineDemoPo(existing.po.lineId, existing.po.cutoffDate);
+        if (updatedPo) {
+          existing.po = updatedPo;
+          dirty = true;
+        }
       }
     }
     ensureShockBuckets(existing);

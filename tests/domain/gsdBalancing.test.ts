@@ -97,6 +97,57 @@ describe('GSD real apparel line presets & Couple O:P job-sharing', () => {
     }
   });
 
+  it('achieves balanced zero-shock baseline >= 115 pcs/h on GSD-BRA-01 with realistic non-uniform skills', () => {
+    const braBase = simulateShift(LINE_GSD_BRA, []);
+    expect(braBase.outputPerHour).toBeGreaterThanOrEqual(115);
+
+    const hasSpecialist = LINE_GSD_BRA.operators.some(
+      (op) => Object.keys(op.skills).length <= 4 && !('BARTACK' in op.skills)
+    );
+    expect(hasSpecialist).toBe(true);
+  });
+
+  it('guards COUPLE share scaling when rounding floor (0.05) would exceed operator total share 1.0', () => {
+    const fourOpLine: ProductionLine = {
+      id: 'share-clamp-guard',
+      name: 'Share Clamp Guard',
+      style: {
+        styleId: 's-guard',
+        name: 'Four Tiny Ops',
+        operations: [
+          { id: 'op-a', name: 'Op A', smvMin: 0.05, machineType: 'SNLS', predecessors: [] },
+          { id: 'op-b', name: 'Op B', smvMin: 0.05, machineType: 'SNLS', predecessors: ['op-a'] },
+          { id: 'op-c', name: 'Op C', smvMin: 0.50, machineType: 'OVERLOCK', predecessors: ['op-b'] },
+          { id: 'op-d', name: 'Op D', smvMin: 0.25, machineType: 'MANUAL', predecessors: ['op-c'] },
+        ],
+      },
+      operators: [
+        { id: 'w-1', name: 'W-1', skills: { SNLS: 1.0, OVERLOCK: 1.0, MANUAL: 1.0 } },
+        { id: 'w-2', name: 'W-2', skills: { MANUAL: 1.0 } },
+      ],
+      machines: [
+        { id: 'M-SN-01', type: 'SNLS' },
+        { id: 'M-SN-02', type: 'SNLS' },
+        { id: 'M-OL-01', type: 'OVERLOCK' },
+        { id: 'M-TB-01', type: 'MANUAL' },
+        { id: 'M-TB-02', type: 'MANUAL' },
+      ],
+      assignments: [
+        { operatorId: 'w-1', operationId: 'op-a', machineId: 'M-SN-01', share: 0.06 },
+        { operatorId: 'w-1', operationId: 'op-b', machineId: 'M-SN-02', share: 0.06 },
+        { operatorId: 'w-1', operationId: 'op-c', machineId: 'M-OL-01', share: 0.88 },
+        { operatorId: 'w-2', operationId: 'op-d', machineId: 'M-TB-01' },
+      ],
+      wipCap: 20,
+      shiftMinutes: 480,
+      dataSource: 'real',
+    };
+
+    expect(() =>
+      rebalance(fourOpLine, [{ type: 'ABSENT', operatorId: 'w-2' }])
+    ).not.toThrow();
+  });
+
   it('supports same-machine Couple O:P when no spare machine exists', () => {
     const tightMachineLine: ProductionLine = {
       id: 'tight-btmc',

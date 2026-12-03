@@ -407,7 +407,13 @@ export function rebalance(
             }));
           }
 
-          // Verify same-machine share cap if sharing targetMachineId
+          // Verify operator total share cap AND same-machine share cap before committing trial move
+          const opTotalAfter =
+            updatedOwn.reduce((s, a) => s + (a.share ?? 1), 0) + targetShare;
+          if (opTotalAfter > 1.0001) {
+            continue;
+          }
+
           const machineTotalAfter =
             updatedOwn
               .filter((a) => a.machineId === targetMachineId)

@@ -98,7 +98,7 @@ export default function IssuePanelView({
               type="button"
               className="lp-btn lp-btn-success"
               disabled={busy || ctx.moves.length === 0}
-              onClick={() => onApplyRebalance(issueKey)}
+              onClick={() => onApplyRebalance(issueKey, ctx.lineId)}
             >
               Apply Rebalance
             </button>
@@ -106,7 +106,7 @@ export default function IssuePanelView({
               type="button"
               className="lp-btn"
               disabled={busy}
-              onClick={() => onPostHandover(issueKey)}
+              onClick={() => onPostHandover(issueKey, ctx.lineId)}
             >
               Post Handover Sheet
             </button>

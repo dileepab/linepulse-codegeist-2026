@@ -37,4 +37,26 @@ describe('storage relative PO cutoff healing', () => {
     const preserved = await loadPlantState('2027-01-10');
     expect(preserved.po.cutoffDate).toBe('2026-12-11');
   });
+
+  it('migrates legacy GSD styleId and PO id to anonymized GSD-BRA-01 preset on load', async () => {
+    const legacy = createInitialPlantState('GP', '2026-12-03');
+    const braLine = legacy.lines.find((l) => l.id === 'line-gsd-bra')!;
+    braLine.style.styleId = 'gsd-legacy-bra';
+    braLine.style.name = 'Legacy Bra';
+    legacy.po = {
+      id: 'PO-LEGACY-BRA',
+      styleId: braLine.style.styleId,
+      lineId: 'line-gsd-bra',
+      quantity: 2600,
+      completedQty: 800,
+      cutoffDate: '2026-12-07',
+    };
+    kvsStore.set('linepulse:plant-state:v1', legacy);
+
+    const migrated = await loadPlantState('2026-12-03');
+    const updatedBra = migrated.lines.find((l) => l.id === 'line-gsd-bra')!;
+    expect(updatedBra.style.styleId).toBe('gsd-bra-01');
+    expect(updatedBra.name).toContain('GSD-BRA-01');
+    expect(migrated.po.id).toBe('PO-BRA-01');
+  });
 });

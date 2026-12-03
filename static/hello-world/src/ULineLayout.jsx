@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 
 export default function ULineLayout({
   activeLine,
@@ -7,8 +7,20 @@ export default function ULineLayout({
   plan,
   shocks,
 }) {
-  const [mode, setMode] = useState('after');
+  const [mode, setMode] = useState(() => (shocks.length > 0 ? 'before' : 'after'));
   const [selectedMachineId, setSelectedMachineId] = useState(null);
+  const prevRef = useRef({ lineId: activeLine.id, shockCount: shocks.length });
+
+  useEffect(() => {
+    const prev = prevRef.current;
+    const lineChanged = prev.lineId !== activeLine.id;
+    if (shocks.length > 0 && (prev.shockCount === 0 || lineChanged)) {
+      setMode('before');
+    } else if (shocks.length === 0 && (prev.shockCount > 0 || lineChanged)) {
+      setMode('after');
+    }
+    prevRef.current = { lineId: activeLine.id, shockCount: shocks.length };
+  }, [activeLine.id, shocks.length]);
 
   const naiveCap = naiveFix ? naiveFix.capacity : plan.naiveFix.capacity;
   const naiveSim = naiveFix ? naiveFix.sim : plan.naiveFix.sim;

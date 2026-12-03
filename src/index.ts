@@ -208,10 +208,11 @@ resolver.define<{
   return buildDashboardPayload(state, projects);
 });
 
-resolver.define<{ issueKey?: string }>('applyRebalance', async ({ payload, context }) => {
+resolver.define<{ issueKey?: string; lineId?: string }>('applyRebalance', async ({ payload, context }) => {
   const state = await loadPlantState();
   const contextIssueKey = (context as { extension?: { issue?: { key?: string } } })?.extension?.issue?.key;
   const committed = await commitLineRebalance(state, {
+    lineId: payload?.lineId,
     issueKey: payload?.issueKey ?? contextIssueKey,
     reason: 'Applied by floor supervisor from LinePulse dashboard.',
   });
