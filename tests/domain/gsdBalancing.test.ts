@@ -18,7 +18,7 @@ describe('GSD real apparel line presets & Couple O:P job-sharing', () => {
     expect(() => validateLine(LINE_GSD_BODY)).not.toThrow();
   });
 
-  it('matches printed GSD Target Pcs table and Balancing Time on 1KTI2304 (16 Mo) and 1SN060A (8 Mo)', () => {
+  it('matches printed GSD Target Pcs table and Balancing Time on GSD-BRA-01 (16 Mo) and GSD-BRIEF-01 (8 Mo)', () => {
     const braGsd = computeGsdMetrics(LINE_GSD_BRA);
     expect(braGsd.manpower).toBe(16);
     expect(braGsd.balancingTimeMin).toBeCloseTo(0.43, 2);
@@ -65,7 +65,7 @@ describe('GSD real apparel line presets & Couple O:P job-sharing', () => {
     });
   });
 
-  it('runs 11 operations with only 8 operators on 1SN060A and recovers when manpower drops to 6 operators', () => {
+  it('runs 11 operations with only 8 operators on GSD-BRIEF-01 and recovers when manpower drops to 6 operators', () => {
     const baselineSim = simulateShift(LINE_GSD_BRIEF, []);
     expect(baselineSim.unstaffedOperationIds).toEqual([]);
     expect(baselineSim.outputPerHour).toBeGreaterThan(125);
@@ -95,6 +95,57 @@ describe('GSD real apparel line presets & Couple O:P job-sharing', () => {
       expect(plan.after.sim.outputPerHour).toBeGreaterThan(75);
       expect(() => validateLine(plan.after.line)).not.toThrow();
     }
+  });
+
+  it('achieves balanced zero-shock baseline >= 115 pcs/h on GSD-BRA-01 with realistic non-uniform skills', () => {
+    const braBase = simulateShift(LINE_GSD_BRA, []);
+    expect(braBase.outputPerHour).toBeGreaterThanOrEqual(115);
+
+    const hasSpecialist = LINE_GSD_BRA.operators.some(
+      (op) => Object.keys(op.skills).length <= 4 && !('BARTACK' in op.skills)
+    );
+    expect(hasSpecialist).toBe(true);
+  });
+
+  it('guards COUPLE share scaling when rounding floor (0.05) would exceed operator total share 1.0', () => {
+    const fourOpLine: ProductionLine = {
+      id: 'share-clamp-guard',
+      name: 'Share Clamp Guard',
+      style: {
+        styleId: 's-guard',
+        name: 'Four Tiny Ops',
+        operations: [
+          { id: 'op-a', name: 'Op A', smvMin: 0.05, machineType: 'SNLS', predecessors: [] },
+          { id: 'op-b', name: 'Op B', smvMin: 0.05, machineType: 'SNLS', predecessors: ['op-a'] },
+          { id: 'op-c', name: 'Op C', smvMin: 0.50, machineType: 'OVERLOCK', predecessors: ['op-b'] },
+          { id: 'op-d', name: 'Op D', smvMin: 0.25, machineType: 'MANUAL', predecessors: ['op-c'] },
+        ],
+      },
+      operators: [
+        { id: 'w-1', name: 'W-1', skills: { SNLS: 1.0, OVERLOCK: 1.0, MANUAL: 1.0 } },
+        { id: 'w-2', name: 'W-2', skills: { MANUAL: 1.0 } },
+      ],
+      machines: [
+        { id: 'M-SN-01', type: 'SNLS' },
+        { id: 'M-SN-02', type: 'SNLS' },
+        { id: 'M-OL-01', type: 'OVERLOCK' },
+        { id: 'M-TB-01', type: 'MANUAL' },
+        { id: 'M-TB-02', type: 'MANUAL' },
+      ],
+      assignments: [
+        { operatorId: 'w-1', operationId: 'op-a', machineId: 'M-SN-01', share: 0.06 },
+        { operatorId: 'w-1', operationId: 'op-b', machineId: 'M-SN-02', share: 0.06 },
+        { operatorId: 'w-1', operationId: 'op-c', machineId: 'M-OL-01', share: 0.88 },
+        { operatorId: 'w-2', operationId: 'op-d', machineId: 'M-TB-01' },
+      ],
+      wipCap: 20,
+      shiftMinutes: 480,
+      dataSource: 'real',
+    };
+
+    expect(() =>
+      rebalance(fourOpLine, [{ type: 'ABSENT', operatorId: 'w-2' }])
+    ).not.toThrow();
   });
 
   it('supports same-machine Couple O:P when no spare machine exists', () => {

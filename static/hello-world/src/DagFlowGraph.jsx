@@ -103,8 +103,10 @@ export default function DagFlowGraph({
       const capObj = capObjMap ? capObjMap[op.id] : null;
       const theoreticalRate = capObj ? capObj.piecesPerHour : piecesPerHour;
       const opSim = simData.operations.find((o) => o.operationId === op.id);
+      const effStations =
+        Math.round(stations.reduce((sum, a) => sum + (a.share ?? 1), 0) * 100) / 100;
       byOp[op.id] = {
-        stationsCount: stations.length,
+        stationsCount: effStations,
         assignments: stations,
         rate: theoreticalRate,
         waitMin,
@@ -285,7 +287,7 @@ export default function DagFlowGraph({
                   {shortName}
                 </text>
                 <text x="10" y="36" fontSize="10" fill="#5e6c84">
-                  {op.machineType} · {op.smvMin.toFixed(2)}m · {st.stationsCount} stn
+                  {op.machineCode || op.machineType} · {op.smvMin.toFixed(2)}m · {st.stationsCount} eff
                 </text>
                 <text x="10" y="53" fontSize="10.5" fontWeight="700" fill={textCol}>
                   {st.rate.toFixed(1)} pcs/h · WIP {st.maxQueue}
@@ -307,7 +309,13 @@ export default function DagFlowGraph({
             {selectedStats.assignments.length === 0
               ? 'None (starving downstream operations)'
               : selectedStats.assignments
-                  .map((a) => `${opNamesById.get(a.operatorId) || a.operatorId} @ ${a.machineId}`)
+                  .map((a) => {
+                    const name = opNamesById.get(a.operatorId) || a.operatorId;
+                    const sharePct = Math.round((a.share ?? 1) * 100);
+                    return sharePct < 100
+                      ? `${name} (${sharePct}%) @ ${a.machineId}`
+                      : `${name} @ ${a.machineId}`;
+                  })
                   .join(', ')}{' '}
             · Wait: {selectedStats.waitMin.toFixed(1)} min · Max WIP Queue: {selectedStats.maxQueue}
           </div>

@@ -7,9 +7,9 @@ import IssuePanelView from './IssuePanelView';
 import ULineLayout from './ULineLayout';
 
 const FEATURED_PRESETS = [
-  { id: 'line-gsd-bra', shortLabel: 'GSD 1KTI2304 · Bra (14 Ops · 16 Mo)' },
-  { id: 'line-gsd-brief', shortLabel: 'GSD 1SN060A · Brief (8 Mo → 11 Ops)' },
-  { id: 'line-gsd-body', shortLabel: 'GSD 1BO2281 · Bodysuit (16 Ops · 16 Mo)' },
+  { id: 'line-gsd-bra', shortLabel: 'GSD-BRA-01 · Bra (14 Ops · 16 Mo)' },
+  { id: 'line-gsd-brief', shortLabel: 'GSD-BRIEF-01 · Brief (8 Mo → 11 Ops)' },
+  { id: 'line-gsd-body', shortLabel: 'GSD-BODY-01 · Bodysuit (16 Ops · 16 Mo)' },
   { id: 'line-a', shortLabel: 'Line A · Crew-neck Tee (Demo)' },
 ];
 
@@ -108,9 +108,13 @@ function App() {
         actionNotice={actionNotice}
         onRefresh={() => callAction('getIssuePanelContext', { issueKey: panelIssueKey }, true)}
         onPostPlan={(issueKey) => callAction('postIssuePlan', { issueKey }, true)}
-        onApplyRebalance={(issueKey) => callAction('applyRebalance', { issueKey }, true)}
-        onPostHandover={(issueKey) =>
-          callAction('postHandoverToJira', { issueKey, lineId: data.activeLineId, currency: data.currency }, true)
+        onApplyRebalance={(issueKey, lineId) => callAction('applyRebalance', { issueKey, lineId }, true)}
+        onPostHandover={(issueKey, lineId) =>
+          callAction(
+            'postHandoverToJira',
+            { issueKey, lineId: lineId || data.activeLineId, currency: data.currency },
+            true
+          )
         }
       />
     );
@@ -587,6 +591,11 @@ function App() {
                   <span className="lp-badge lp-badge-blue" style={{ marginRight: '6px' }}>STEP 1</span>
                   GSD Operation Breakdown ({activeLine.style.name}) — Bottleneck:{' '}
                   <code>{plan.after.capacity.bottleneckOperationId}</code>
+                  {plan.moves.length > 0 && (
+                    <span className="lp-badge lp-badge-green" style={{ marginLeft: '6px' }}>
+                      Rebalanced Preview
+                    </span>
+                  )}
                 </span>
                 <button
                   className="lp-btn lp-btn-primary"

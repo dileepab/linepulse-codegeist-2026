@@ -12,25 +12,25 @@ import type {
   StyleDAG,
 } from './types';
 
-const ALL_SKILLS_HIGH: Partial<Record<MachineType, number>> = {
-  SNLS: 1.0,
-  DNLS: 0.95,
-  OVERLOCK: 1.0,
-  FLATLOCK: 1.0,
-  ZIGZAG: 1.0,
-  BARTACK: 1.0,
-  QC: 1.0,
-  MANUAL: 1.0,
-};
+function buildSkills(
+  primary: MachineType[],
+  secondary: Partial<Record<MachineType, number>> = {}
+): Partial<Record<MachineType, number>> {
+  const skills: Partial<Record<MachineType, number>> = { ...secondary };
+  for (const m of primary) {
+    skills[m] = 1.0;
+  }
+  return skills;
+}
 
 // ============================================================================
-// 1. GSD Style 1KTI2304 — Classic Cup Bra (14 Operations · Total SMV 6.936 · 16 Mo · 20 W/P)
+// 1. GSD Style GSD-BRA-01 — Classic Cup Bra (14 Operations · Total SMV 6.936 · 16 Mo · 21 W/P)
 // Target @ 100% = 138 pcs/h | 80% = 111 pcs/h | Pitch = 0.43 min
 // ============================================================================
 
 export const GSD_BRA_KTI_STYLE: StyleDAG = {
-  styleId: 'gsd-1kti2304',
-  name: '1KTI2304 — Classic Cup Bra (GSD)',
+  styleId: 'gsd-bra-01',
+  name: 'GSD-BRA-01 — Classic Cup Bra (GSD)',
   operations: [
     {
       id: 'kti-01',
@@ -192,20 +192,31 @@ const KTI_MACHINES: Machine[] = [
   { id: 'kti-M-TB-04', type: 'MANUAL', machineCode: 'TABLE' },
   { id: 'kti-M-TB-05', type: 'MANUAL', machineCode: 'TABLE' },
   { id: 'kti-M-TB-06', type: 'MANUAL', machineCode: 'TABLE' },
+  { id: 'kti-M-TB-07', type: 'MANUAL', machineCode: 'TABLE' },
   { id: 'kti-M-QC-01', type: 'QC', machineCode: 'MANU' },
   { id: 'kti-M-QC-02', type: 'QC', machineCode: 'MANU' },
 ];
 
-const KTI_OPERATORS: Operator[] = Array.from({ length: 16 }, (_, idx) => {
-  const num = String(idx + 1).padStart(2, '0');
-  return {
-    id: `kti-op-${num}`,
-    name: `KTI-Op-${num}`,
-    skills: { ...ALL_SKILLS_HIGH },
-  };
-});
+const KTI_OPERATORS: Operator[] = [
+  { id: 'kti-op-01', name: 'Bra-Op-01', skills: buildSkills(['MANUAL'], { QC: 0.80, SNLS: 0.78 }) },
+  { id: 'kti-op-02', name: 'Bra-Op-02', skills: buildSkills(['OVERLOCK'], { FLATLOCK: 0.82, ZIGZAG: 0.80, MANUAL: 0.85 }) },
+  { id: 'kti-op-03', name: 'Bra-Op-03', skills: buildSkills(['OVERLOCK'], { FLATLOCK: 0.80, MANUAL: 0.85 }) },
+  { id: 'kti-op-04', name: 'Bra-Op-04', skills: buildSkills(['ZIGZAG', 'MANUAL'], { OVERLOCK: 0.90, SNLS: 0.88, QC: 0.85 }) },
+  { id: 'kti-op-05', name: 'Bra-Op-05', skills: buildSkills(['ZIGZAG'], { OVERLOCK: 0.82, FLATLOCK: 0.78, MANUAL: 0.85 }) },
+  { id: 'kti-op-06', name: 'Bra-Op-06', skills: buildSkills(['SNLS'], { BARTACK: 0.84, ZIGZAG: 0.78, MANUAL: 0.85 }) },
+  { id: 'kti-op-07', name: 'Bra-Op-07', skills: buildSkills(['SNLS'], { BARTACK: 0.85, MANUAL: 0.85 }) },
+  { id: 'kti-op-08', name: 'Bra-Op-08', skills: buildSkills(['ZIGZAG'], { OVERLOCK: 0.82, FLATLOCK: 0.80, MANUAL: 0.85 }) },
+  { id: 'kti-op-09', name: 'Bra-Op-09', skills: buildSkills(['ZIGZAG'], { OVERLOCK: 0.90, FLATLOCK: 0.86, SNLS: 0.85, MANUAL: 0.88 }) },
+  { id: 'kti-op-10', name: 'Bra-Op-10', skills: buildSkills(['OVERLOCK'], { FLATLOCK: 0.82, ZIGZAG: 0.80, MANUAL: 0.85 }) },
+  { id: 'kti-op-11', name: 'Bra-Op-11', skills: buildSkills(['ZIGZAG'], { OVERLOCK: 0.80, MANUAL: 0.85 }) },
+  { id: 'kti-op-12', name: 'Bra-Op-12', skills: buildSkills(['ZIGZAG'], { OVERLOCK: 0.84, FLATLOCK: 0.80, MANUAL: 0.85 }) },
+  { id: 'kti-op-13', name: 'Bra-Op-13', skills: buildSkills(['BARTACK', 'MANUAL'], { SNLS: 0.90, ZIGZAG: 0.88, OVERLOCK: 0.85 }) },
+  { id: 'kti-op-14', name: 'Bra-Op-14', skills: buildSkills(['MANUAL'], { QC: 0.84 }) },
+  { id: 'kti-op-15', name: 'Bra-Op-15', skills: buildSkills(['QC'], { MANUAL: 0.88, SNLS: 0.78 }) },
+  { id: 'kti-op-16', name: 'Bra-Op-16', skills: buildSkills(['MANUAL'], { QC: 0.85 }) },
+];
 
-// 16 operators covering 14 operations across 20+ workplaces using parallel + Couple O:P shares
+// 16 operators covering 14 operations across 21 workplaces using parallel + Couple O:P shares
 const KTI_ASSIGNMENTS: Assignment[] = [
   // kti-op-01 couples Op 1 (Mark cup 0.200) + Op 7 (Mark cup bottom 0.150)
   { operatorId: 'kti-op-01', operationId: 'kti-01', machineId: 'kti-M-TB-01', share: 0.55 },
@@ -213,39 +224,39 @@ const KTI_ASSIGNMENTS: Assignment[] = [
   // Op 2 (OL1N 0.899): 2 full operators
   { operatorId: 'kti-op-02', operationId: 'kti-02', machineId: 'kti-M-OL-01' },
   { operatorId: 'kti-op-03', operationId: 'kti-02', machineId: 'kti-M-OL-02' },
-  // kti-op-04 floater couples Op 3 (ZZAG 0.488, 25%) + Op 5 (ZZAG 0.908, 35%) + Op 9 (ZZAG 0.878, 40%)
-  { operatorId: 'kti-op-04', operationId: 'kti-03', machineId: 'kti-M-ZZ-02', share: 0.25 },
-  { operatorId: 'kti-op-04', operationId: 'kti-05', machineId: 'kti-M-ZZ-05', share: 0.35 },
-  { operatorId: 'kti-op-04', operationId: 'kti-09', machineId: 'kti-M-ZZ-08', share: 0.4 },
-  // Op 3 (ZZAG 0.488): 1 full + 0.25 shared
+  // kti-op-04 floater couples Op 3 (ZZAG 0.488, 15%) + Op 5 (ZZAG 0.908, 15%) + Op 14 (Packing 0.683, 70%)
+  { operatorId: 'kti-op-04', operationId: 'kti-03', machineId: 'kti-M-ZZ-02', share: 0.15 },
+  { operatorId: 'kti-op-04', operationId: 'kti-05', machineId: 'kti-M-ZZ-05', share: 0.15 },
+  { operatorId: 'kti-op-04', operationId: 'kti-14', machineId: 'kti-M-TB-06', share: 0.70 },
+  // Op 3 (ZZAG 0.488): 1 full + 0.15 shared
   { operatorId: 'kti-op-05', operationId: 'kti-03', machineId: 'kti-M-ZZ-01' },
   // Op 4 (SNLS 0.652) + Op 8 (Tack label SNLS 0.157): 1 full + kti-op-07 coupled 60%/40%
   { operatorId: 'kti-op-06', operationId: 'kti-04', machineId: 'kti-M-SN-01' },
   { operatorId: 'kti-op-07', operationId: 'kti-04', machineId: 'kti-M-SN-02', share: 0.6 },
   { operatorId: 'kti-op-07', operationId: 'kti-08', machineId: 'kti-M-SN-03', share: 0.4 },
-  // Op 5 (ZZAG 0.908): 2 full + 0.35 shared
+  // Op 5 (ZZAG 0.908): 2 full + 0.15 shared
   { operatorId: 'kti-op-08', operationId: 'kti-05', machineId: 'kti-M-ZZ-03' },
   { operatorId: 'kti-op-09', operationId: 'kti-05', machineId: 'kti-M-ZZ-04' },
   // Op 6 (OL2N 0.450): 1 full
   { operatorId: 'kti-op-10', operationId: 'kti-06', machineId: 'kti-M-OL-04' },
-  // Op 9 (ZZAG 0.878): 2 full + 0.40 shared
+  // Op 9 (ZZAG 0.878): 2 full operators
   { operatorId: 'kti-op-11', operationId: 'kti-09', machineId: 'kti-M-ZZ-06' },
   { operatorId: 'kti-op-12', operationId: 'kti-09', machineId: 'kti-M-ZZ-07' },
   // kti-op-13 couples Op 10 (BTMC 0.347, 75%) + Op 14 (Packing 0.683, 25%)
   { operatorId: 'kti-op-13', operationId: 'kti-10', machineId: 'kti-M-BT-01', share: 0.75 },
-  { operatorId: 'kti-op-13', operationId: 'kti-14', machineId: 'kti-M-TB-06', share: 0.25 },
+  { operatorId: 'kti-op-13', operationId: 'kti-14', machineId: 'kti-M-TB-07', share: 0.25 },
   // Op 11 (Final trimming 0.450): 1 full
   { operatorId: 'kti-op-14', operationId: 'kti-11', machineId: 'kti-M-TB-03' },
   // Op 12 (Final checking 0.451): 1 full
   { operatorId: 'kti-op-15', operationId: 'kti-12', machineId: 'kti-M-QC-01' },
-  // kti-op-16 couples Op 13 (Insert loop 0.223, 30%) + Op 14 (Packing 0.683, 70%)
-  { operatorId: 'kti-op-16', operationId: 'kti-13', machineId: 'kti-M-TB-04', share: 0.3 },
-  { operatorId: 'kti-op-16', operationId: 'kti-14', machineId: 'kti-M-TB-05', share: 0.7 },
+  // kti-op-16 couples Op 13 (Insert loop 0.223, 48%) + Op 14 (Packing 0.683, 52%)
+  { operatorId: 'kti-op-16', operationId: 'kti-13', machineId: 'kti-M-TB-04', share: 0.48 },
+  { operatorId: 'kti-op-16', operationId: 'kti-14', machineId: 'kti-M-TB-05', share: 0.52 },
 ];
 
 export const LINE_GSD_BRA: ProductionLine = {
   id: 'line-gsd-bra',
-  name: 'GSD 1KTI2304 — Classic Cup Bra (14 Ops · 16 Mo)',
+  name: 'GSD-BRA-01 — Classic Cup Bra (14 Ops · 16 Mo)',
   style: GSD_BRA_KTI_STYLE,
   operators: KTI_OPERATORS,
   machines: KTI_MACHINES,
@@ -256,13 +267,13 @@ export const LINE_GSD_BRA: ProductionLine = {
 };
 
 // ============================================================================
-// 2. GSD Style 1SN060A — Seamless Brief (11 Operations · Total SMV 3.002 · 8 Mo · 9 W/P)
+// 2. GSD Style GSD-BRIEF-01 — Seamless Brief (11 Operations · Total SMV 3.002 · 8 Mo · 9 W/P)
 // 8 Operators running 11 Operations via Couple O:P! Target @ 100% = 160 pcs/h (Mo 7=140, Mo 6=120)
 // ============================================================================
 
 export const GSD_BRIEF_SN_STYLE: StyleDAG = {
-  styleId: 'gsd-1sn060a',
-  name: '1SN060A — Seamless Brief (GSD · 8 Mo → 11 Ops)',
+  styleId: 'gsd-brief-01',
+  name: 'GSD-BRIEF-01 — Seamless Brief (GSD · 8 Mo → 11 Ops)',
   operations: [
     {
       id: 'sn-01',
@@ -382,18 +393,21 @@ const SN_MACHINES: Machine[] = [
   { id: 'sn-M-TB-02', type: 'MANUAL', machineCode: 'MANU' },
   { id: 'sn-M-TB-03', type: 'MANUAL', machineCode: 'MANU' },
   { id: 'sn-M-TB-04', type: 'MANUAL', machineCode: 'MANU' },
+  { id: 'sn-M-TB-05', type: 'MANUAL', machineCode: 'MANU' },
   { id: 'sn-M-QC-01', type: 'QC', machineCode: 'MANU' },
   { id: 'sn-M-QC-02', type: 'QC', machineCode: 'MANU' },
 ];
 
-const SN_OPERATORS: Operator[] = Array.from({ length: 8 }, (_, idx) => {
-  const num = String(idx + 1).padStart(2, '0');
-  return {
-    id: `sn-op-${num}`,
-    name: `SN-Op-${num}`,
-    skills: { ...ALL_SKILLS_HIGH },
-  };
-});
+const SN_OPERATORS: Operator[] = [
+  { id: 'sn-op-01', name: 'Brief-Op-01', skills: buildSkills(['OVERLOCK'], { FLATLOCK: 0.86, MANUAL: 0.86 }) },
+  { id: 'sn-op-02', name: 'Brief-Op-02', skills: buildSkills(['FLATLOCK'], { OVERLOCK: 0.88, ZIGZAG: 0.85, SNLS: 0.85, MANUAL: 0.88 }) },
+  { id: 'sn-op-03', name: 'Brief-Op-03', skills: buildSkills(['FLATLOCK'], { OVERLOCK: 0.84, ZIGZAG: 0.80, MANUAL: 0.88 }) },
+  { id: 'sn-op-04', name: 'Brief-Op-04', skills: buildSkills(['FLATLOCK'], { OVERLOCK: 0.82, MANUAL: 0.85 }) },
+  { id: 'sn-op-05', name: 'Brief-Op-05', skills: buildSkills(['OVERLOCK', 'MANUAL'], { FLATLOCK: 0.88, QC: 0.88, BARTACK: 0.82 }) },
+  { id: 'sn-op-06', name: 'Brief-Op-06', skills: buildSkills(['BARTACK', 'MANUAL'], { SNLS: 0.86, QC: 0.88, FLATLOCK: 0.84 }) },
+  { id: 'sn-op-07', name: 'Brief-Op-07', skills: buildSkills(['MANUAL'], { QC: 0.95, FLATLOCK: 0.84, OVERLOCK: 0.80 }) },
+  { id: 'sn-op-08', name: 'Brief-Op-08', skills: buildSkills(['QC'], { MANUAL: 0.88, OVERLOCK: 0.78 }) },
+];
 
 // 8 operators running 11 operations cleanly via Couple O:P!
 const SN_ASSIGNMENTS: Assignment[] = [
@@ -422,7 +436,7 @@ const SN_ASSIGNMENTS: Assignment[] = [
 
 export const LINE_GSD_BRIEF: ProductionLine = {
   id: 'line-gsd-brief',
-  name: 'GSD 1SN060A — Seamless Brief (11 Ops · 8 Mo)',
+  name: 'GSD-BRIEF-01 — Seamless Brief (11 Ops · 8 Mo)',
   style: GSD_BRIEF_SN_STYLE,
   operators: SN_OPERATORS,
   machines: SN_MACHINES,
@@ -433,13 +447,13 @@ export const LINE_GSD_BRIEF: ProductionLine = {
 };
 
 // ============================================================================
-// 3. GSD Style 1BO2281 — Snap-Hook Bodysuit Bra (16 Operations · Total SMV 8.691 · 16 Mo · 21 W/P)
+// 3. GSD Style GSD-BODY-01 — Snap-Hook Bodysuit Bra (16 Operations · Total SMV 8.691 · 16 Mo · 21 W/P)
 // Shows 3 parallel operators on Side Seam (SMV 1.300) + Coupled small ops! Target @ 100% = 110 pcs/h
 // ============================================================================
 
 export const GSD_BODY_BO_STYLE: StyleDAG = {
-  styleId: 'gsd-1bo2281',
-  name: '1BO2281 — Snap-Hook Bodysuit Bra (GSD)',
+  styleId: 'gsd-body-01',
+  name: 'GSD-BODY-01 — Snap-Hook Bodysuit Bra (GSD)',
   operations: [
     {
       id: 'bo-01',
@@ -618,14 +632,24 @@ const BO_MACHINES: Machine[] = [
   { id: 'bo-M-QC-02', type: 'QC', machineCode: 'MANU' },
 ];
 
-const BO_OPERATORS: Operator[] = Array.from({ length: 16 }, (_, idx) => {
-  const num = String(idx + 1).padStart(2, '0');
-  return {
-    id: `bo-op-${num}`,
-    name: `BO-Op-${num}`,
-    skills: { ...ALL_SKILLS_HIGH },
-  };
-});
+const BO_OPERATORS: Operator[] = [
+  { id: 'bo-op-01', name: 'Body-Op-01', skills: buildSkills(['FLATLOCK'], { OVERLOCK: 0.82, MANUAL: 0.85 }) },
+  { id: 'bo-op-02', name: 'Body-Op-02', skills: buildSkills(['OVERLOCK'], { FLATLOCK: 0.85, ZIGZAG: 0.80, MANUAL: 0.85 }) },
+  { id: 'bo-op-03', name: 'Body-Op-03', skills: buildSkills(['ZIGZAG'], { OVERLOCK: 0.82, FLATLOCK: 0.80, MANUAL: 0.85 }) },
+  { id: 'bo-op-04', name: 'Body-Op-04', skills: buildSkills(['ZIGZAG', 'SNLS'], { FLATLOCK: 0.88, OVERLOCK: 0.86, BARTACK: 0.84 }) },
+  { id: 'bo-op-05', name: 'Body-Op-05', skills: buildSkills(['OVERLOCK'], { FLATLOCK: 0.84, MANUAL: 0.85 }) },
+  { id: 'bo-op-06', name: 'Body-Op-06', skills: buildSkills(['OVERLOCK'], { FLATLOCK: 0.88, ZIGZAG: 0.85, SNLS: 0.82, MANUAL: 0.85 }) },
+  { id: 'bo-op-07', name: 'Body-Op-07', skills: buildSkills(['OVERLOCK'], { FLATLOCK: 0.84, ZIGZAG: 0.80, MANUAL: 0.85 }) },
+  { id: 'bo-op-08', name: 'Body-Op-08', skills: buildSkills(['OVERLOCK'], { FLATLOCK: 0.85, MANUAL: 0.85 }) },
+  { id: 'bo-op-09', name: 'Body-Op-09', skills: buildSkills(['SNLS'], { BARTACK: 0.85, MANUAL: 0.85 }) },
+  { id: 'bo-op-10', name: 'Body-Op-10', skills: buildSkills(['ZIGZAG'], { OVERLOCK: 0.82, FLATLOCK: 0.80, MANUAL: 0.85 }) },
+  { id: 'bo-op-11', name: 'Body-Op-11', skills: buildSkills(['SNLS'], { BARTACK: 0.84, MANUAL: 0.85 }) },
+  { id: 'bo-op-12', name: 'Body-Op-12', skills: buildSkills(['SNLS'], { BARTACK: 0.82, ZIGZAG: 0.78, MANUAL: 0.85 }) },
+  { id: 'bo-op-13', name: 'Body-Op-13', skills: buildSkills(['BARTACK'], { SNLS: 0.86, MANUAL: 0.85 }) },
+  { id: 'bo-op-14', name: 'Body-Op-14', skills: buildSkills(['MANUAL'], { QC: 0.84 }) },
+  { id: 'bo-op-15', name: 'Body-Op-15', skills: buildSkills(['QC'], { MANUAL: 0.88 }) },
+  { id: 'bo-op-16', name: 'Body-Op-16', skills: buildSkills(['QC', 'MANUAL'], { FLATLOCK: 0.78 }) },
+];
 
 const BO_ASSIGNMENTS: Assignment[] = [
   // Op 1 (FLFB 0.552): 1 full
@@ -668,7 +692,7 @@ const BO_ASSIGNMENTS: Assignment[] = [
 
 export const LINE_GSD_BODY: ProductionLine = {
   id: 'line-gsd-body',
-  name: 'GSD 1BO2281 — Snap-Hook Bra/Body (16 Ops · 16 Mo)',
+  name: 'GSD-BODY-01 — Snap-Hook Bra/Body (16 Ops · 16 Mo)',
   style: GSD_BODY_BO_STYLE,
   operators: BO_OPERATORS,
   machines: BO_MACHINES,
@@ -702,8 +726,8 @@ export function createLineDemoPo(
 ): ProductionOrder | null {
   if (lineId === 'line-gsd-bra') {
     return {
-      id: 'PO-KTI2304',
-      styleId: 'gsd-1kti2304',
+      id: 'PO-BRA-01',
+      styleId: 'gsd-bra-01',
       lineId,
       quantity: 2600,
       completedQty: 800,
@@ -712,8 +736,8 @@ export function createLineDemoPo(
   }
   if (lineId === 'line-gsd-brief') {
     return {
-      id: 'PO-SN060A',
-      styleId: 'gsd-1sn060a',
+      id: 'PO-BRIEF-01',
+      styleId: 'gsd-brief-01',
       lineId,
       quantity: 2800,
       completedQty: 800,
@@ -722,8 +746,8 @@ export function createLineDemoPo(
   }
   if (lineId === 'line-gsd-body') {
     return {
-      id: 'PO-BO2281',
-      styleId: 'gsd-1bo2281',
+      id: 'PO-BODY-01',
+      styleId: 'gsd-body-01',
       lineId,
       quantity: 2200,
       completedQty: 600,
