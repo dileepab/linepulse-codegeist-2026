@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import InfoTip from './InfoTip';
 
 function buildLayout(operations) {
   const byId = new Map(operations.map((op) => [op.id, op]));
@@ -138,6 +139,7 @@ export default function DagFlowGraph({
         <div>
           <span>Interactive Operation Flow DAG — </span>
           <code>{activeLine.style.name}</code>
+          <InfoTip term="dag" />
           <span className="lp-kpi-sub" style={{ marginLeft: '10px' }}>
             {mode === 'before'
               ? `Before: ${effectiveBeforeRate.toFixed(1)} pcs/h · Bottleneck: ${bottleneckId}`
@@ -178,6 +180,10 @@ export default function DagFlowGraph({
         <span><i className="lp-dot lp-dot-red" /> Zero / Bottleneck</span>
         <span><i className="lp-dot lp-dot-amber" /> Tight / Starving</span>
         <span><i className="lp-dot lp-dot-green" /> Flowing / Balanced</span>
+        <span>
+          WIP = Node Queue
+          <InfoTip term="wip" />
+        </span>
         <span className="lp-kpi-sub">
           {shocks.length > 0 ? `${shocks.length} active floor shock(s)` : 'Nominal line conditions'}
           {hasMoves && mode !== 'after' ? ' — switch to Rebalanced to watch bottleneck recover' : ''}

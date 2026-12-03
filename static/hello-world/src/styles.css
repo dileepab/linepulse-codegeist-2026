@@ -656,3 +656,204 @@ body {
   padding: 2px 7px;
   border-radius: 4px;
 }
+
+/* Inline ⓘ Toggletips (popover="hint" + interestfor + anchor/fallback) */
+.lp-infotip-wrap {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+  margin-left: 4px;
+}
+
+.lp-infotip-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 1px solid #8993a4;
+  border-radius: 999px;
+  background: #ffffff;
+  color: #42526e;
+  font-family: Georgia, serif;
+  font-size: 10px;
+  font-weight: 700;
+  font-style: italic;
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+  interest-delay: 0.3s 0.2s;
+}
+
+.lp-infotip-btn:hover,
+.lp-infotip-btn[aria-expanded='true'] {
+  background: #0052cc;
+  border-color: #0052cc;
+  color: #ffffff;
+}
+
+.lp-infotip-btn:focus-visible {
+  outline: 2px solid #4c9aff;
+  outline-offset: 2px;
+}
+
+.lp-infotip {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 10px 12px;
+  max-width: min(330px, calc(100vw - 16px));
+  border: 1px solid #091e42;
+  border-radius: 8px;
+  background: #172b4d;
+  color: #f4f5f7;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.45;
+  text-align: left;
+  text-transform: none;
+  letter-spacing: normal;
+  white-space: normal;
+  box-shadow: 0 10px 26px rgba(9, 30, 66, 0.35);
+}
+
+.lp-infotip-title {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #ffffff;
+}
+
+.lp-infotip-body {
+  display: block;
+  color: #dfe1e6;
+}
+
+.lp-infotip-long {
+  display: block;
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(255, 255, 255, 0.16);
+  color: #b3d4ff;
+  font-size: 11px;
+}
+
+@supports (position-area: block-end) {
+  .lp-infotip {
+    inset: auto;
+    margin: 6px 0 0;
+    position-area: block-end span-inline-end;
+    position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+  }
+}
+
+/* Native <dialog> Glossary Modal (do NOT set unconditional display) */
+dialog.lp-glossary {
+  margin: auto;
+  padding: 0;
+  width: min(760px, calc(100vw - 24px));
+  max-height: min(84vh, 720px);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: #ffffff;
+  color: var(--text);
+  box-shadow: 0 20px 50px rgba(9, 30, 66, 0.32);
+  overflow: hidden;
+}
+
+dialog.lp-glossary[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+dialog.lp-glossary::backdrop {
+  background: rgba(9, 30, 66, 0.52);
+  backdrop-filter: blur(2px);
+}
+
+.lp-glossary-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px 18px;
+  background: #f4f5f7;
+  border-bottom: 1px solid var(--border);
+}
+
+.lp-glossary-title {
+  margin: 0 0 4px;
+  font-size: 16px;
+  font-weight: 700;
+  color: #172b4d;
+}
+
+.lp-glossary-sub {
+  margin: 0;
+  font-size: 12px;
+  color: #5e6c84;
+}
+
+.lp-glossary-body {
+  padding: 14px 18px 18px;
+  overflow-y: auto;
+}
+
+.lp-glossary-section {
+  margin-bottom: 16px;
+}
+
+.lp-glossary-section:last-child {
+  margin-bottom: 0;
+}
+
+.lp-glossary-cat {
+  margin: 0 0 8px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #0052cc;
+}
+
+.lp-glossary-list {
+  margin: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.lp-glossary-item {
+  padding: 8px 10px;
+  border: 1px solid #ebecf0;
+  border-radius: 6px;
+  background: #fafbfc;
+}
+
+.lp-glossary-term {
+  font-size: 12px;
+  font-weight: 700;
+  color: #172b4d;
+  margin-bottom: 2px;
+}
+
+.lp-glossary-def {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: #42526e;
+}
+
+.lp-glossary-long {
+  display: block;
+  margin-top: 6px;
+  padding: 6px 8px;
+  border-left: 3px solid #6554c0;
+  background: #f8f7ff;
+  color: #403294;
+  font-size: 11.5px;
+}
+

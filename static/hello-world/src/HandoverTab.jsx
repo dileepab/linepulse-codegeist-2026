@@ -1,5 +1,6 @@
 import React from 'react';
 import { formatMoney, riskBadgeClass } from './formatUtils';
+import InfoTip from './InfoTip';
 
 export default function HandoverTab({
   data,
@@ -62,6 +63,7 @@ export default function HandoverTab({
           </div>
           <div className="lp-kpi-sub">
             Unit Labour Cost: {formatMoney(shiftEcon?.unitLabourCostLkr, currency, fx)} / pc
+            <InfoTip term="unitLabourCost" />
           </div>
         </div>
 
@@ -89,9 +91,18 @@ export default function HandoverTab({
               <th>Operator</th>
               <th>Assigned Operation</th>
               <th>Machine</th>
-              <th>Base Pay</th>
-              <th>Attendance Bonus</th>
-              <th>Team Incentive</th>
+              <th>
+                Base Pay
+                <InfoTip term="basePay" />
+              </th>
+              <th>
+                Attendance Bonus
+                <InfoTip term="attendanceBonus" />
+              </th>
+              <th>
+                Team Incentive
+                <InfoTip term="teamIncentive" />
+              </th>
               <th>Total ({currency})</th>
             </tr>
           </thead>
