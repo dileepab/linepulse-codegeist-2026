@@ -1,9 +1,11 @@
 import {
   DEMO_SHOCKS,
+  GSD_DEMO_SHOCKS_BY_LINE,
   LINE_A,
   assessPo,
   compareEconomics,
   computeShiftEconomics,
+  createLineDemoPo,
   rebalance,
   applyShocks,
 } from '../domain';
@@ -28,10 +30,22 @@ import {
  * Idempotently seeds realistic Export PO + Breakdown Jira issues inside an existing project
  * selected by the judge, and stores clean baseline + shock state in Forge KVS.
  */
-export async function seedEnterpriseDemo(projectKey: string, todayDate: string): Promise<PlantState> {
+export async function seedEnterpriseDemo(
+  projectKey: string,
+  todayDate: string,
+  requestedLineId?: string
+): Promise<PlantState> {
   const current = await loadPlantState(todayDate);
+  const targetLineId =
+    requestedLineId && current.lines.some((l) => l.id === requestedLineId)
+      ? requestedLineId
+      : LINE_A.id;
 
-  if (current.seeded && current.seeded.projectKey === projectKey) {
+  if (
+    current.seeded &&
+    current.seeded.projectKey === projectKey &&
+    current.activeLineId === targetLineId
+  ) {
     const [poOk, shockOk] = await Promise.all([
       issueExists(current.seeded.poIssueKey),
       issueExists(current.seeded.shockIssueKey),
@@ -41,45 +55,70 @@ export async function seedEnterpriseDemo(projectKey: string, todayDate: string):
     }
   }
 
+  if (current.seeded) {
+    await Promise.allSettled([
+      deleteIssueIfExists(current.seeded.shockIssueKey),
+      deleteIssueIfExists(current.seeded.poIssueKey),
+    ]);
+  }
+
   const state = createInitialPlantState(projectKey, todayDate);
+  const targetLine = state.lines.find((l) => l.id === targetLineId) ?? LINE_A;
+  state.activeLineId = targetLine.id;
+  const customPo = createLineDemoPo(targetLine.id, state.po.cutoffDate);
+  if (customPo) {
+    state.po = customPo;
+  }
+  const demoShocks = GSD_DEMO_SHOCKS_BY_LINE[targetLine.id] ?? DEMO_SHOCKS;
 
   const poIssue = await createJiraIssue({
     projectKey,
-    summary: `[${state.po.id}] Export Order — ${state.po.quantity.toLocaleString('en-US')} Crew-Neck Tees (${LINE_A.name}, Cutoff ${state.po.cutoffDate})`,
+    summary: `[${state.po.id}] Export Order — ${state.po.quantity.toLocaleString('en-US')} ${targetLine.style.name} (${targetLine.name}, Cutoff ${state.po.cutoffDate})`,
     descriptionParagraphs: [
-      `Export purchase order ${state.po.id} assigned to ${LINE_A.name}.`,
+      `Export purchase order ${state.po.id} assigned to ${targetLine.name}.`,
       `Order quantity: ${state.po.quantity} pcs | Completed: ${state.po.completedQty} pcs | Vessel cutoff: ${state.po.cutoffDate}.`,
       'Tracked by LinePulse Execution Twin.',
     ],
     labels: ['linepulse-po'],
   });
 
+  const downIds = demoShocks
+    .filter((s): s is Extract<typeof s, { type: 'MACHINE_DOWN' }> => s.type === 'MACHINE_DOWN')
+    .map((s) => s.machineId);
+  const absentIds = demoShocks
+    .filter((s): s is Extract<typeof s, { type: 'ABSENT' }> => s.type === 'ABSENT')
+    .map((s) => s.operatorId);
+  const shockTitleParts = [
+    ...(downIds.length > 0 ? [`[BREAKDOWN] ${downIds.join(', ')} Down`] : []),
+    ...(absentIds.length > 0 ? [`[ABSENT] ${absentIds.join(', ')}`] : []),
+  ];
+
   const shockIssue = await createJiraIssue({
     projectKey,
-    summary: `[BREAKDOWN] Overlock M-OL-02 Down + [ABSENT] Op-09 (${LINE_A.name})`,
+    summary: `${shockTitleParts.join(' + ')} (${targetLine.id} · ${targetLine.name})`,
     descriptionParagraphs: [
-      'Line A morning floor disruption reported on M-OL-02 (Neck rib attach) and operator op-09 absent (Side seam).',
+      `Floor disruption reported on ${targetLine.name}: ${shockTitleParts.join(' and ')}.`,
       `Linked Export Order: ${state.po.id} (${poIssue.key}).`,
       'Review in LinePulse Floor Twin or Rovo Chat to rebalance stations and protect vessel cutoff SLA.',
     ],
     labels: ['linepulse-breakdown', 'linepulse-absent'],
   });
 
-  state.issueShocksByLine![LINE_A.id]![shockIssue.key] = [...DEMO_SHOCKS];
-  recomputeLineShocks(state, LINE_A.id);
+  state.issueShocksByLine![targetLine.id]![shockIssue.key] = [...demoShocks];
+  recomputeLineShocks(state, targetLine.id);
 
-  const plan = rebalance(LINE_A, DEMO_SHOCKS);
-  const present = applyShocks(LINE_A, DEMO_SHOCKS).presentOperatorIds;
-  const beforeEcon = computeShiftEconomics(LINE_A, plan.before.sim, present, state.payroll);
+  const plan = rebalance(targetLine, demoShocks);
+  const present = applyShocks(targetLine, demoShocks).presentOperatorIds;
+  const beforeEcon = computeShiftEconomics(targetLine, plan.before.sim, present, state.payroll);
   const afterEcon = computeShiftEconomics(plan.after.line, plan.after.sim, present, state.payroll);
   const diff = compareEconomics(beforeEcon, afterEcon);
   const afterRisk = assessPo(state.po, plan.after.sim.outputPerHour, todayDate);
 
   const commentLines = buildRiskAlertComment({
     triggerIssueKey: shockIssue.key,
-    lineName: LINE_A.name,
+    lineName: targetLine.name,
     po: state.po,
-    shocks: DEMO_SHOCKS,
+    shocks: demoShocks,
     plan,
     todayDate,
     extraPieces: diff.extraPieces,
@@ -94,14 +133,14 @@ export async function seedEnterpriseDemo(projectKey: string, todayDate: string):
     shockIssueKey: shockIssue.key,
     seededAtIso: new Date().toISOString(),
   };
-  state.lastAlertHashes[poIssue.key] = computeAlertHash(LINE_A, DEMO_SHOCKS, state.po);
+  state.lastAlertHashes[poIssue.key] = computeAlertHash(targetLine, demoShocks, state.po);
   state.recentEvents.unshift({
     id: `seed-${Date.now()}`,
     atIso: new Date().toISOString(),
     issueKey: shockIssue.key,
     summary: `[Seeded] ${shockIssue.key} -> ${poIssue.key}`,
-    lineId: LINE_A.id,
-    shocksApplied: [...DEMO_SHOCKS],
+    lineId: targetLine.id,
+    shocksApplied: [...demoShocks],
     poRiskStatus: afterRisk.status,
     commentedIssueKeys: [poIssue.key],
   });

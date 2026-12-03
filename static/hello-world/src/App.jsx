@@ -4,6 +4,14 @@ import DagFlowGraph from './DagFlowGraph';
 import { formatMoney, riskBadgeClass } from './formatUtils';
 import HandoverTab from './HandoverTab';
 import IssuePanelView from './IssuePanelView';
+import ULineLayout from './ULineLayout';
+
+const FEATURED_PRESETS = [
+  { id: 'line-gsd-bra', shortLabel: 'GSD 1KTI2304 · Bra (14 Ops · 16 Mo)' },
+  { id: 'line-gsd-brief', shortLabel: 'GSD 1SN060A · Brief (8 Mo → 11 Ops)' },
+  { id: 'line-gsd-body', shortLabel: 'GSD 1BO2281 · Bodysuit (16 Ops · 16 Mo)' },
+  { id: 'line-a', shortLabel: 'Line A · Crew-neck Tee (Demo)' },
+];
 
 function App() {
   const [data, setData] = useState(null);
@@ -11,6 +19,7 @@ function App() {
   const [error, setError] = useState('');
   const [actionNotice, setActionNotice] = useState('');
   const [activeTab, setActiveTab] = useState('dag');
+  const [visualMode, setVisualMode] = useState('uline');
   const [isIssuePanel, setIsIssuePanel] = useState(false);
   const [panelIssueKey, setPanelIssueKey] = useState(null);
   const [smvDrafts, setSmvDrafts] = useState({});
@@ -122,6 +131,9 @@ function App() {
     baseline,
     naiveFix,
     rebalancePreview,
+    gsdBaseline,
+    gsdAfter,
+    sampleShocks,
   } = data;
 
   const { plan, afterEconomics, economicsDiff, afterPoRisk } = rebalancePreview;
@@ -130,8 +142,7 @@ function App() {
   const showNaiveTier =
     Boolean(effectiveNaive) &&
     plan.naiveFix &&
-    plan.naiveFix.moves.length > 0 &&
-    Math.abs(effectiveNaive.sim.outputPerHour - baseline.sim.outputPerHour) > 0.05;
+    (plan.naiveFix.moves.length > 0 || Math.abs(plan.after.sim.outputPerHour - baseline.sim.outputPerHour) > 0.05);
 
   const absentSet = new Set(shocks.filter((s) => s.type === 'ABSENT').map((s) => s.operatorId));
   const downSet = new Set(shocks.filter((s) => s.type === 'MACHINE_DOWN').map((s) => s.machineId));
@@ -148,6 +159,15 @@ function App() {
       ? shocks.filter((s) => !(s.type === 'MACHINE_DOWN' && s.machineId === machineId))
       : [...shocks, { type: 'MACHINE_DOWN', machineId }];
     callAction('runCustomSimulation', { lineId: activeLineId, shocks: next });
+  };
+
+  const loadSampleDisruption = () => {
+    const next = Array.isArray(sampleShocks) ? sampleShocks : [];
+    callAction('runCustomSimulation', { lineId: activeLineId, shocks: next });
+  };
+
+  const clearShocks = () => {
+    callAction('runCustomSimulation', { lineId: activeLineId, shocks: [] });
   };
 
   const applyCustomEdits = () => {
@@ -170,7 +190,7 @@ function App() {
   };
 
   const stationByOp = {};
-  for (const s of baseline.sim.stations) {
+  for (const s of plan.after.sim.stations) {
     if (!stationByOp[s.operationId]) {
       stationByOp[s.operationId] = { starvedSec: 0, blockedSec: 0, downSec: 0, pieces: 0 };
     }
@@ -180,10 +200,7 @@ function App() {
     stationByOp[s.operationId].pieces += s.pieces;
   }
 
-  const simOpById = {};
-  for (const opSim of baseline.sim.operations) {
-    simOpById[opSim.operationId] = opSim;
-  }
+  const isRealGsd = activeLine.dataSource === 'real';
 
   return (
     <div className="lp-shell">
@@ -191,10 +208,12 @@ function App() {
         <div>
           <div className="lp-title-row">
             <h1 className="lp-title">LinePulse Execution Twin</h1>
-            <span className="lp-badge lp-badge-blue">{activeLine.dataSource} data</span>
+            <span className={`lp-badge ${isRealGsd ? 'lp-badge-green' : 'lp-badge-blue'}`}>
+              {isRealGsd ? 'Anonymized Real GSD Data' : 'Representative Data'}
+            </span>
           </div>
           <p className="lp-subtitle">
-            Deterministic Apparel Line Simulator, Jira Exception Sync &amp; Operator Economics
+            GSD Sewing Line Simulator, Couple O:P Multi-Operation Balancer, U-Line Layout &amp; Jira Sync
           </p>
         </div>
 
@@ -239,7 +258,9 @@ function App() {
           <button
             className="lp-btn lp-btn-primary"
             disabled={busy || !selectedProjectKey}
-            onClick={() => callAction('seedDemoScenario', { projectKey: selectedProjectKey })}
+            onClick={() =>
+              callAction('seedDemoScenario', { projectKey: selectedProjectKey, lineId: activeLineId })
+            }
           >
             Seed Jira Demo
           </button>
@@ -259,6 +280,42 @@ function App() {
           >
             Reset
           </button>
+        </div>
+      </div>
+
+      {/* Quick Style Preset Bar */}
+      <div className="lp-preset-bar">
+        <strong style={{ fontSize: '11px', color: '#5e6c84' }}>QUICK STYLE PRESETS:</strong>
+        {FEATURED_PRESETS.filter((fp) => lines.some((l) => l.id === fp.id)).map((fp) => (
+          <button
+            key={fp.id}
+            type="button"
+            disabled={busy}
+            className={`lp-preset-pill ${activeLineId === fp.id ? 'active' : ''}`}
+            onClick={() => callAction('selectLine', { lineId: fp.id })}
+          >
+            {fp.shortLabel}
+          </button>
+        ))}
+        <div style={{ marginLeft: 'auto', display: 'flex', gap: '6px' }}>
+          <button
+            type="button"
+            className="lp-btn"
+            disabled={busy}
+            onClick={loadSampleDisruption}
+          >
+            Test Sample Disruption
+          </button>
+          {shocks.length > 0 && (
+            <button
+              type="button"
+              className="lp-btn"
+              disabled={busy}
+              onClick={clearShocks}
+            >
+              Clear Shocks ({shocks.length})
+            </button>
+          )}
         </div>
       </div>
 
@@ -288,7 +345,7 @@ function App() {
           className={`lp-tab ${activeTab === 'dag' ? 'active' : ''}`}
           onClick={() => setActiveTab('dag')}
         >
-          Operations &amp; DAG Twin
+          Operations, U-Line Layout &amp; GSD Twin
         </button>
         <button
           type="button"
@@ -311,6 +368,32 @@ function App() {
         />
       ) : (
         <>
+          {/* Clear 3-Step Workflow Guide */}
+          <div className="lp-steps-guide">
+            <div className="lp-step-box">
+              <div className="lp-step-num">Step 1 · Style GSD &amp; Order Inputs</div>
+              <div>
+                Pick a garment style, check <strong>Total SMV / Pitch / Target Pcs</strong>, or edit any{' '}
+                <strong>SMV</strong> &amp; <strong>Order Qty</strong> below.
+              </div>
+            </div>
+            <div className="lp-step-box">
+              <div className="lp-step-num">Step 2 · Attendance &amp; Machine Shocks</div>
+              <div>
+                Toggle <strong>Absent Operators</strong> (even fewer operators than operations!) or{' '}
+                <strong>Machine Breakdowns</strong>, or sync Jira tickets.
+              </div>
+            </div>
+            <div className="lp-step-box">
+              <div className="lp-step-num">Step 3 · U-Line Output &amp; Couple O:P Plan</div>
+              <div>
+                Inspect <strong>Raw → Naive → LinePulse</strong> KPIs, U-shaped machine seats,{' '}
+                <strong>Couple O:P</strong> walking paths, and click <strong>Apply Rebalance</strong>.
+              </div>
+            </div>
+          </div>
+
+          {/* STEP 3 HEADLINE KPIs */}
           <div className="lp-kpis">
             <div className="lp-card">
               <div className="lp-kpi-label">
@@ -378,189 +461,331 @@ function App() {
             </div>
           </div>
 
-          <DagFlowGraph
-            activeLine={activeLine}
-            baseline={baseline}
-            naiveFix={effectiveNaive}
-            plan={plan}
-            shocks={shocks}
-          />
-
-          <div className="lp-grid-2">
-        <div className="lp-card">
-          <div className="lp-section-title">
-            <span>
-              Style DAG Stations ({activeLine.style.name}) — Bottleneck:{' '}
-              <code>{baseline.capacity.bottleneckOperationId}</code>
-            </span>
-            <button
-              className="lp-btn lp-btn-primary"
-              disabled={busy}
-              onClick={applyCustomEdits}
-            >
-              Run Custom Simulation
-            </button>
-          </div>
-
-          <div className="lp-form-row">
-            <label className="lp-field">
-              Order Qty
-              <input
-                className="lp-input lp-input-sm"
-                type="number"
-                value={poQtyDraft}
-                onChange={(e) => setPoQtyDraft(e.target.value)}
-              />
-            </label>
-            <label className="lp-field">
-              Vessel Cutoff Date
-              <input
-                className="lp-input"
-                type="date"
-                value={poCutoffDraft}
-                onChange={(e) => setPoCutoffDraft(e.target.value)}
-              />
-            </label>
-          </div>
-
-          <table className="lp-table">
-            <thead>
-              <tr>
-                <th>Operation</th>
-                <th>Machine</th>
-                <th>SMV (min)</th>
-                <th>Stations</th>
-                <th>Cap (pcs/h)</th>
-                <th>Wait (min)</th>
-                <th>Max WIP</th>
-              </tr>
-            </thead>
-            <tbody>
-              {activeLine.style.operations.map((op) => {
-                const cap = baseline.capacity.perOperation[op.id];
-                const simOp = simOpById[op.id];
-                const st = stationByOp[op.id] || { starvedSec: 0, blockedSec: 0 };
-                const isBottleneck = op.id === baseline.capacity.bottleneckOperationId;
-                return (
-                  <tr key={op.id} className={isBottleneck ? 'lp-row-bottleneck' : ''}>
-                    <td>
-                      <strong>{op.name}</strong>
-                      {isBottleneck && (
-                        <>
-                          {' '}
-                          <span className="lp-badge lp-badge-red">Bottleneck</span>
-                        </>
-                      )}
-                    </td>
-                    <td>{op.machineType}</td>
-                    <td>
-                      <input
-                        className="lp-input-sm"
-                        type="number"
-                        step="0.05"
-                        min="0.05"
-                        value={smvDrafts[op.id] ?? op.smvMin}
-                        onChange={(e) =>
-                          setSmvDrafts({ ...smvDrafts, [op.id]: e.target.value })
-                        }
-                      />
-                    </td>
-                    <td>{cap ? cap.stations : 0}</td>
-                    <td>{cap ? cap.piecesPerHour.toFixed(1) : '0.0'}</td>
-                    <td>{((st.starvedSec + st.blockedSec) / 60).toFixed(1)}</td>
-                    <td>{simOp ? simOp.maxQueue : 0}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-          <div className="lp-card">
-            <div className="lp-section-title">
-              <span>What-If Floor Shocks</span>
-              <span className="lp-badge lp-badge-amber">{shocks.length} active</span>
-            </div>
-
-            <div className="lp-kpi-label">Toggle Absent Operators</div>
-            <div className="lp-chips">
-              {activeLine.operators.map((op) => (
-                <button
-                  key={op.id}
-                  type="button"
-                  disabled={busy}
-                  className={`lp-chip ${absentSet.has(op.id) ? 'active' : ''}`}
-                  onClick={() => toggleAbsent(op.id)}
-                >
-                  {op.name}
-                </button>
-              ))}
-            </div>
-
-            <div className="lp-kpi-label">Toggle Machine Breakdowns</div>
-            <div className="lp-chips">
-              {activeLine.machines.slice(0, 12).map((m) => (
-                <button
-                  key={m.id}
-                  type="button"
-                  disabled={busy}
-                  className={`lp-chip ${downSet.has(m.id) ? 'active' : ''}`}
-                  onClick={() => toggleMachineDown(m.id)}
-                >
-                  {m.id} ({m.type})
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="lp-card">
-            <div className="lp-section-title">
-              <span>Recommended Rebalance Moves ({plan.moves.length})</span>
-              <button
-                className="lp-btn lp-btn-success"
-                disabled={busy || plan.moves.length === 0}
-                onClick={() => callAction('applyRebalance')}
-              >
-                Apply Rebalance
-              </button>
-            </div>
-
-            {plan.moves.length === 0 ? (
-              <div className="lp-kpi-sub">
-                No station moves needed — current assignment matches optimal capacity.
-              </div>
-            ) : (
-              plan.moves.map((m, idx) => (
-                <div key={`${m.operatorId}-${idx}`} className="lp-move-item">
-                  <strong>{m.kind}</strong>: {m.reason}
+          {/* GSD BALANCING DETAILS + TARGET PCS TABLE */}
+          {gsdBaseline && (
+            <div className="lp-gsd-summary-grid">
+              <div className="lp-card">
+                <div className="lp-section-title" style={{ marginBottom: '4px' }}>
+                  <span>GSD Balancing Details ({activeLine.style.name})</span>
+                  <span className="lp-badge lp-badge-purple">
+                    Couple O:P: {(gsdAfter || gsdBaseline).coupledOperatorIds.length} Shared Operator(s)
+                  </span>
                 </div>
-              ))
-            )}
-          </div>
-
-          <div className="lp-card">
-            <div className="lp-section-title">
-              <span>Autonomous Jira Trigger Log</span>
-            </div>
-            {recentEvents.length === 0 ? (
-              <div className="lp-kpi-sub">
-                Create a Jira issue with <code>[BREAKDOWN] M-OL-02</code> or{' '}
-                <code>[ABSENT] op-09</code> (or click Seed Jira Demo) to see live trigger alerts.
-              </div>
-            ) : (
-              recentEvents.slice(0, 5).map((ev) => (
-                <div key={ev.id} className="lp-move-item">
-                  <strong>{ev.issueKey}</strong> ({ev.poRiskStatus}) — {ev.summary}
-                  <div className="lp-kpi-sub">
-                    Commented on: {ev.commentedIssueKeys.join(', ') || 'none'}
+                <div className="lp-gsd-kv-grid">
+                  <div className="lp-gsd-kv">
+                    <div className="lp-gsd-kv-lbl">Total SMV</div>
+                    <div className="lp-gsd-kv-val">{gsdBaseline.totalSmv.toFixed(3)} m</div>
+                  </div>
+                  <div className="lp-gsd-kv">
+                    <div className="lp-gsd-kv-lbl">Balancing Time (Pitch)</div>
+                    <div className="lp-gsd-kv-val">{gsdBaseline.balancingTimeMin.toFixed(2)} m</div>
+                  </div>
+                  <div className="lp-gsd-kv">
+                    <div className="lp-gsd-kv-lbl">Present Operators (Mo)</div>
+                    <div className="lp-gsd-kv-val">
+                      {gsdBaseline.manpower} / {activeLine.operators.length}{' '}
+                      <span style={{ fontSize: '11px', fontWeight: 600, color: '#5e6c84' }}>
+                        ({activeLine.style.operations.length} ops)
+                      </span>
+                    </div>
+                  </div>
+                  <div className="lp-gsd-kv">
+                    <div className="lp-gsd-kv-lbl">Active Workplaces (W/P)</div>
+                    <div className="lp-gsd-kv-val">
+                      {(gsdAfter || gsdBaseline).activeWorkplaces} / {gsdBaseline.totalWorkplaces}
+                    </div>
+                  </div>
+                  <div className="lp-gsd-kv">
+                    <div className="lp-gsd-kv-lbl">100% GSD Target</div>
+                    <div className="lp-gsd-kv-val">
+                      {gsdBaseline.targetRows[0] ? `${gsdBaseline.targetRows[0].pct100} pcs/h` : '—'}
+                    </div>
+                  </div>
+                  <div className="lp-gsd-kv">
+                    <div className="lp-gsd-kv-lbl">Simulated Output</div>
+                    <div className="lp-gsd-kv-val" style={{ color: '#006644' }}>
+                      {plan.after.sim.outputPerHour.toFixed(1)} pcs/h
+                    </div>
                   </div>
                 </div>
-              ))
-            )}
+              </div>
+
+              <div className="lp-card">
+                <div className="lp-section-title" style={{ marginBottom: '6px' }}>
+                  <span>GSD TARGET. Pcs (By Manpower &amp; Efficiency %)</span>
+                </div>
+                <table className="lp-table">
+                  <thead>
+                    <tr>
+                      <th>Mo (Ops)</th>
+                      <th>120%</th>
+                      <th className="lp-target-highlight">100%</th>
+                      <th>80%</th>
+                      <th>70%</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {gsdBaseline.targetRows.map((row, idx) => (
+                      <tr key={row.manpower} style={idx === 0 ? { fontWeight: 700 } : undefined}>
+                        <td>{row.manpower}</td>
+                        <td>{row.pct120}</td>
+                        <td className="lp-target-highlight">{row.pct100}</td>
+                        <td>{row.pct80}</td>
+                        <td>{row.pct70}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* View Switcher: U-Shaped Machine Layout vs Dependency DAG */}
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+            <span className="lp-badge lp-badge-blue">STEP 3 · FLOOR LAYOUT &amp; FLOW TWIN</span>
+            <div className="lp-segmented">
+              <button
+                type="button"
+                className={`lp-seg-btn ${visualMode === 'uline' ? 'active after' : ''}`}
+                onClick={() => setVisualMode('uline')}
+              >
+                U-Shaped Machine Layout (GSD)
+              </button>
+              <button
+                type="button"
+                className={`lp-seg-btn ${visualMode === 'dag' ? 'active after' : ''}`}
+                onClick={() => setVisualMode('dag')}
+              >
+                Operation Flow Graph (DAG)
+              </button>
+            </div>
           </div>
-        </div>
-      </div>
+
+          {visualMode === 'uline' ? (
+            <ULineLayout
+              activeLine={activeLine}
+              baseline={baseline}
+              naiveFix={effectiveNaive}
+              plan={plan}
+              shocks={shocks}
+            />
+          ) : (
+            <DagFlowGraph
+              activeLine={activeLine}
+              baseline={baseline}
+              naiveFix={effectiveNaive}
+              plan={plan}
+              shocks={shocks}
+            />
+          )}
+
+          <div className="lp-grid-2">
+            {/* STEP 1: GSD OPERATION BREAKDOWN & ORDER INPUTS */}
+            <div className="lp-card">
+              <div className="lp-section-title">
+                <span>
+                  <span className="lp-badge lp-badge-blue" style={{ marginRight: '6px' }}>STEP 1</span>
+                  GSD Operation Breakdown ({activeLine.style.name}) — Bottleneck:{' '}
+                  <code>{plan.after.capacity.bottleneckOperationId}</code>
+                </span>
+                <button
+                  className="lp-btn lp-btn-primary"
+                  disabled={busy}
+                  onClick={applyCustomEdits}
+                >
+                  Run Custom Simulation
+                </button>
+              </div>
+
+              <div className="lp-form-row">
+                <label className="lp-field">
+                  Order Qty (pcs)
+                  <input
+                    className="lp-input lp-input-sm"
+                    type="number"
+                    value={poQtyDraft}
+                    onChange={(e) => setPoQtyDraft(e.target.value)}
+                  />
+                </label>
+                <label className="lp-field">
+                  Vessel Cutoff Date
+                  <input
+                    className="lp-input"
+                    type="date"
+                    value={poCutoffDraft}
+                    onChange={(e) => setPoCutoffDraft(e.target.value)}
+                  />
+                </label>
+              </div>
+
+              <table className="lp-table">
+                <thead>
+                  <tr>
+                    <th>SQ</th>
+                    <th>Operation</th>
+                    <th>M/C</th>
+                    <th>SMV (min)</th>
+                    <th>Calc W/P</th>
+                    <th>Act Eff.</th>
+                    <th>Cap (pcs/h)</th>
+                    <th>Wait (m)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {activeLine.style.operations.map((op, idx) => {
+                    const afterCap = plan.after.capacity.perOperation[op.id];
+                    const calcWp = gsdBaseline?.calcWpByOp?.[op.id];
+                    const actWpCount = (gsdAfter || gsdBaseline)?.actWpByOp?.[op.id] ?? 0;
+                    const st = stationByOp[op.id] || { starvedSec: 0, blockedSec: 0 };
+                    const isBottleneck = op.id === plan.after.capacity.bottleneckOperationId;
+                    const effStations = afterCap ? afterCap.stations : 0;
+                    return (
+                      <tr key={op.id} className={isBottleneck ? 'lp-row-bottleneck' : ''}>
+                        <td>{op.seqNo ?? idx + 1}</td>
+                        <td>
+                          <strong>{op.name}</strong>
+                          {isBottleneck && (
+                            <>
+                              {' '}
+                              <span className="lp-badge lp-badge-red">Bottleneck</span>
+                            </>
+                          )}
+                        </td>
+                        <td>{op.machineCode || op.machineType}</td>
+                        <td>
+                          <input
+                            className="lp-input-sm"
+                            type="number"
+                            step="0.01"
+                            min="0.05"
+                            value={smvDrafts[op.id] ?? op.smvMin}
+                            onChange={(e) =>
+                              setSmvDrafts({ ...smvDrafts, [op.id]: e.target.value })
+                            }
+                          />
+                        </td>
+                        <td>{calcWp !== undefined ? calcWp.toFixed(2) : '—'}</td>
+                        <td>
+                          {effStations}
+                          {actWpCount > 0 && Math.abs(actWpCount - effStations) > 0.05
+                            ? ` (${actWpCount} W/P)`
+                            : ''}
+                        </td>
+                        <td>{afterCap ? afterCap.piecesPerHour.toFixed(1) : '0.0'}</td>
+                        <td>{((st.starvedSec + st.blockedSec) / 60).toFixed(1)}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+              {/* STEP 2: FLOOR SHOCKS */}
+              <div className="lp-card">
+                <div className="lp-section-title">
+                  <span>
+                    <span className="lp-badge lp-badge-blue" style={{ marginRight: '6px' }}>STEP 2</span>
+                    What-If Floor Shocks (Attendance &amp; Machines)
+                  </span>
+                  <span className="lp-badge lp-badge-amber">{shocks.length} active</span>
+                </div>
+
+                <div className="lp-kpi-label">
+                  Toggle Absent Operators ({activeLine.operators.length - absentSet.size} /{' '}
+                  {activeLine.operators.length} Present)
+                </div>
+                <div className="lp-chips">
+                  {activeLine.operators.map((op) => (
+                    <button
+                      key={op.id}
+                      type="button"
+                      disabled={busy}
+                      className={`lp-chip ${absentSet.has(op.id) ? 'active' : ''}`}
+                      onClick={() => toggleAbsent(op.id)}
+                    >
+                      {op.name}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="lp-kpi-label">Toggle Machine Breakdowns ({activeLine.machines.length} W/P)</div>
+                <div className="lp-chips">
+                  {activeLine.machines.map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      disabled={busy}
+                      className={`lp-chip ${downSet.has(m.id) ? 'active' : ''}`}
+                      onClick={() => toggleMachineDown(m.id)}
+                    >
+                      {m.id} ({m.machineCode || m.type})
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* STEP 3: RECOMMENDED REBALANCE PLAN */}
+              <div className="lp-card">
+                <div className="lp-section-title">
+                  <span>
+                    <span className="lp-badge lp-badge-blue" style={{ marginRight: '6px' }}>STEP 3</span>
+                    Recommended Rebalance &amp; Couple O:P Moves ({plan.moves.length})
+                  </span>
+                  <button
+                    className="lp-btn lp-btn-success"
+                    disabled={busy || plan.moves.length === 0}
+                    onClick={() => callAction('applyRebalance')}
+                  >
+                    Apply Rebalance
+                  </button>
+                </div>
+
+                {plan.moves.length === 0 ? (
+                  <div className="lp-kpi-sub">
+                    No station moves needed — current assignment matches optimal capacity.
+                  </div>
+                ) : (
+                  plan.moves.map((m, idx) => (
+                    <div
+                      key={`${m.operatorId}-${idx}`}
+                      className={`lp-move-item ${m.kind === 'COUPLE' ? 'couple' : ''}`}
+                    >
+                      {m.kind === 'COUPLE' ? (
+                        <span className="lp-badge lp-badge-purple" style={{ marginRight: '6px' }}>
+                          COUPLE O:P
+                        </span>
+                      ) : (
+                        <strong>{m.kind}: </strong>
+                      )}
+                      {m.reason}
+                    </div>
+                  ))
+                )}
+              </div>
+
+              <div className="lp-card">
+                <div className="lp-section-title">
+                  <span>Autonomous Jira Trigger Log</span>
+                </div>
+                {recentEvents.length === 0 ? (
+                  <div className="lp-kpi-sub">
+                    Create a Jira issue with <code>[BREAKDOWN] M-OL-02</code> or{' '}
+                    <code>[ABSENT] op-09</code> (or click Seed Jira Demo) to see live trigger alerts.
+                  </div>
+                ) : (
+                  recentEvents.slice(0, 5).map((ev) => (
+                    <div key={ev.id} className="lp-move-item">
+                      <strong>{ev.issueKey}</strong> ({ev.poRiskStatus}) — {ev.summary}
+                      <div className="lp-kpi-sub">
+                        Commented on: {ev.commentedIssueKeys.join(', ') || 'none'}
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          </div>
         </>
       )}
     </div>

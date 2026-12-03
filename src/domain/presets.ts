@@ -1,6 +1,27 @@
 // Representative crew-neck T-shirt operation breakdown; replace with real factory SMVs when available.
 
+import {
+  GSD_BODY_BO_STYLE,
+  GSD_BRA_KTI_STYLE,
+  GSD_BRIEF_SN_STYLE,
+  GSD_DEMO_SHOCKS_BY_LINE,
+  LINE_GSD_BODY,
+  LINE_GSD_BRA,
+  LINE_GSD_BRIEF,
+  createLineDemoPo,
+} from './gsdPresets';
 import { addWorkingDays } from './poRisk';
+
+export {
+  GSD_BODY_BO_STYLE,
+  GSD_BRA_KTI_STYLE,
+  GSD_BRIEF_SN_STYLE,
+  GSD_DEMO_SHOCKS_BY_LINE,
+  LINE_GSD_BODY,
+  LINE_GSD_BRA,
+  LINE_GSD_BRIEF,
+  createLineDemoPo,
+};
 import type {
   Assignment,
   Machine,
@@ -183,5 +204,5 @@ export function createDemoPo(todayDate: string, workingDaysAhead = 3): Productio
 }
 
 export const PLANT_PRESET = {
-  lines: [LINE_A, LINE_B, LINE_C],
+  lines: [LINE_A, LINE_B, LINE_C, LINE_GSD_BRA, LINE_GSD_BRIEF, LINE_GSD_BODY],
 };

@@ -131,8 +131,10 @@ export function validateLine(line: ProductionLine): void {
     machineById.set(machine.id, machine);
   }
 
-  const assignedOperators = new Set<string>();
-  const assignedMachines = new Set<string>();
+  const operatorShareTotals = new Map<string, number>();
+  const operatorOpPairs = new Set<string>();
+  const machineOwner = new Map<string, string>();
+  const machineShareTotals = new Map<string, number>();
 
   for (const assignment of line.assignments) {
     if (!operatorIds.has(assignment.operatorId)) {
@@ -146,15 +148,32 @@ export function validateLine(line: ProductionLine): void {
       throw new DomainError(`Assignment references unknown machine "${assignment.machineId}".`);
     }
 
-    if (assignedOperators.has(assignment.operatorId)) {
+    const share = assignment.share ?? 1;
+    if (!Number.isFinite(share) || share <= 0 || share > 1.0001) {
+      throw new DomainError(
+        `Assignment share for operator "${assignment.operatorId}" must be in (0, 1] (got ${assignment.share}).`
+      );
+    }
+
+    const pairKey = `${assignment.operatorId}::${assignment.operationId}`;
+    if (operatorOpPairs.has(pairKey)) {
       throw new DomainError(`Operator "${assignment.operatorId}" is assigned more than once.`);
     }
-    assignedOperators.add(assignment.operatorId);
+    operatorOpPairs.add(pairKey);
 
-    if (assignedMachines.has(assignment.machineId)) {
+    const nextOpShare = (operatorShareTotals.get(assignment.operatorId) ?? 0) + share;
+    if (nextOpShare > 1.0001) {
+      throw new DomainError(`Operator "${assignment.operatorId}" is assigned more than once.`);
+    }
+    operatorShareTotals.set(assignment.operatorId, nextOpShare);
+
+    const existingOwner = machineOwner.get(assignment.machineId);
+    const nextMachineShare = (machineShareTotals.get(assignment.machineId) ?? 0) + share;
+    if ((existingOwner !== undefined && existingOwner !== assignment.operatorId) || nextMachineShare > 1.0001) {
       throw new DomainError(`Machine "${assignment.machineId}" is assigned more than once.`);
     }
-    assignedMachines.add(assignment.machineId);
+    machineOwner.set(assignment.machineId, assignment.operatorId);
+    machineShareTotals.set(assignment.machineId, nextMachineShare);
 
     const operation = opById.get(assignment.operationId)!;
     if (machine.type !== operation.machineType) {

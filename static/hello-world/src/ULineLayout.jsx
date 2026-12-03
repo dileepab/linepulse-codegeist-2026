@@ -1,0 +1,326 @@
+import React, { useMemo, useState } from 'react';
+
+export default function ULineLayout({
+  activeLine,
+  baseline,
+  naiveFix,
+  plan,
+  shocks,
+}) {
+  const [mode, setMode] = useState('after');
+  const [selectedMachineId, setSelectedMachineId] = useState(null);
+
+  const naiveCap = naiveFix ? naiveFix.capacity : plan.naiveFix.capacity;
+  const naiveSim = naiveFix ? naiveFix.sim : plan.naiveFix.sim;
+
+  const simData =
+    mode === 'before' ? baseline.sim : mode === 'naive' ? naiveSim : plan.after.sim;
+  const capObjMap =
+    mode === 'before'
+      ? baseline.capacity.perOperation
+      : mode === 'naive'
+        ? naiveCap.perOperation
+        : plan.after.capacity.perOperation;
+  const lineView =
+    mode === 'before'
+      ? activeLine
+      : mode === 'naive'
+        ? plan.naiveFix.line
+        : plan.after.line;
+
+  const downSet = useMemo(
+    () => new Set(shocks.filter((s) => s.type === 'MACHINE_DOWN').map((s) => s.machineId)),
+    [shocks]
+  );
+  const absentSet = useMemo(
+    () => new Set(shocks.filter((s) => s.type === 'ABSENT').map((s) => s.operatorId)),
+    [shocks]
+  );
+
+  const bottleneckId = simData.bottleneckOperationId;
+
+  const { topRow, turnSeat, bottomRow, machineSummary, seatMap } = useMemo(() => {
+    const opById = new Map(
+      lineView.style.operations.map((op, idx) => [op.id, { ...op, displaySeq: op.seqNo ?? idx + 1 }])
+    );
+    const operatorById = new Map(lineView.operators.map((o) => [o.id, o]));
+
+    // Track all active assignments per operator so we can show Couple O:P walking links
+    const opsByOperator = new Map();
+    for (const a of lineView.assignments) {
+      if (absentSet.has(a.operatorId)) continue;
+      const opInfo = opById.get(a.operationId);
+      const list = opsByOperator.get(a.operatorId) || [];
+      list.push({
+        ...a,
+        seq: opInfo ? opInfo.displaySeq : 99,
+        opName: opInfo ? opInfo.name : a.operationId,
+      });
+      opsByOperator.set(a.operatorId, list);
+    }
+
+    const assignsByMachine = new Map();
+    for (const a of lineView.assignments) {
+      if (absentSet.has(a.operatorId)) continue;
+      const list = assignsByMachine.get(a.machineId) || [];
+      list.push(a);
+      assignsByMachine.set(a.machineId, list);
+    }
+
+    const seats = lineView.machines.map((m, rawIdx) => {
+      const mAssigns = assignsByMachine.get(m.id) || [];
+      const isDown = downSet.has(m.id);
+      const ops = mAssigns
+        .map((a) => opById.get(a.operationId))
+        .filter(Boolean);
+      const minSeq =
+        ops.length > 0
+          ? Math.min(...ops.map((o) => o.displaySeq))
+          : 100 + rawIdx;
+
+      const operatorBadges = mAssigns.map((a) => {
+        const opObj = operatorById.get(a.operatorId);
+        const allForOp = opsByOperator.get(a.operatorId) || [];
+        const otherSeqs = allForOp
+          .filter((other) => other.operationId !== a.operationId)
+          .map((other) => `SQ ${other.seq}`);
+        const sharePct = Math.round((a.share ?? 1) * 100);
+        return {
+          operatorId: a.operatorId,
+          operatorName: opObj ? opObj.name : a.operatorId,
+          sharePct,
+          isCoupled: otherSeqs.length > 0,
+          walkTargetLabel: otherSeqs.join(', '),
+          operationId: a.operationId,
+        };
+      });
+
+      const touchesBottleneck = ops.some((o) => o.id === bottleneckId);
+      const touchesZero = ops.some((o) => (capObjMap?.[o.id]?.piecesPerHour ?? 0) <= 0.01);
+
+      let tone = 'spare';
+      if (isDown || touchesZero) {
+        tone = 'down';
+      } else if (touchesBottleneck && mAssigns.length > 0) {
+        tone = 'bottleneck';
+      } else if (mAssigns.length > 0) {
+        tone = 'active';
+      }
+
+      return {
+        machineId: m.id,
+        shortId: m.id.replace(/^[a-z]+-M-/i, '').replace(/^M-/i, ''),
+        code: m.machineCode || m.type,
+        type: m.type,
+        isDown,
+        minSeq,
+        ops,
+        operatorBadges,
+        tone,
+      };
+    });
+
+    // Order active machines in operation sequence around the U-shape; keep spares grouped naturally
+    const activeSeats = seats.filter((s) => s.ops.length > 0 || s.isDown).sort((a, b) => a.minSeq - b.minSeq);
+    const spareSeats = seats.filter((s) => s.ops.length === 0 && !s.isDown);
+    const ordered = [...activeSeats, ...spareSeats];
+
+    const byId = new Map(ordered.map((s) => [s.machineId, s]));
+
+    let top = [];
+    let turn = null;
+    let bottom = [];
+    if (ordered.length <= 4) {
+      top = ordered;
+    } else {
+      const half = Math.ceil((ordered.length - 1) / 2);
+      top = ordered.slice(0, half);
+      turn = ordered[half] || null;
+      // Reverse bottom leg so physical flow reads clockwise: Top L->R, Turn Down, Bottom R->L to Packing Table!
+      bottom = ordered.slice(half + 1).reverse();
+    }
+
+    // GSD Machine Details summary counts
+    const counts = new Map();
+    for (const m of lineView.machines) {
+      const key = m.machineCode || m.type;
+      const cur = counts.get(key) || { code: key, total: 0, active: 0, down: 0 };
+      cur.total += 1;
+      if (downSet.has(m.id)) cur.down += 1;
+      else if ((assignsByMachine.get(m.id) || []).length > 0) cur.active += 1;
+      counts.set(key, cur);
+    }
+
+    return {
+      topRow: top,
+      turnSeat: turn,
+      bottomRow: bottom,
+      machineSummary: Array.from(counts.values()),
+      seatMap: byId,
+    };
+  }, [lineView, absentSet, downSet, bottleneckId, capObjMap]);
+
+  const inspectedSeat =
+    (selectedMachineId && seatMap.get(selectedMachineId)) ||
+    topRow.find((s) => s.tone === 'bottleneck' || s.tone === 'down') ||
+    bottomRow.find((s) => s.tone === 'bottleneck' || s.tone === 'down') ||
+    topRow[0] ||
+    null;
+
+  const renderSeat = (seat) => {
+    const isSelected = inspectedSeat && inspectedSeat.machineId === seat.machineId;
+    const seqText =
+      seat.ops.length > 0
+        ? `SQ ${seat.ops.map((o) => o.displaySeq).join(' + ')}`
+        : seat.isDown
+          ? 'DOWN'
+          : 'SPARE';
+
+    return (
+      <button
+        key={seat.machineId}
+        type="button"
+        onClick={() => setSelectedMachineId(seat.machineId)}
+        className={`lp-uline-seat lp-uline-${seat.tone} ${isSelected ? 'selected' : ''}`}
+      >
+        <div className="lp-uline-top">
+          <span className="lp-uline-code">{seat.code}</span>
+          <span className="lp-uline-id">{seat.shortId}</span>
+        </div>
+        <div className="lp-uline-seq">{seqText}</div>
+        {seat.ops.length > 0 && (
+          <div className="lp-uline-opname" title={seat.ops.map((o) => o.name).join(' + ')}>
+            {seat.ops[0].name}
+          </div>
+        )}
+        {seat.operatorBadges.map((b, idx) => (
+          <div key={`${b.operatorId}-${idx}`} className="lp-uline-worker">
+            <span>
+              {b.operatorName}
+              {b.sharePct < 100 ? ` (${b.sharePct}%)` : ''}
+            </span>
+            {b.isCoupled && (
+              <span className="lp-uline-couple" title={`Coupled with ${b.walkTargetLabel}`}>
+                ↔ {b.walkTargetLabel}
+              </span>
+            )}
+          </div>
+        ))}
+        {seat.operatorBadges.length === 0 && !seat.isDown && (
+          <div className="lp-uline-spare-lbl">Standby W/P</div>
+        )}
+      </button>
+    );
+  };
+
+  return (
+    <div className="lp-card" style={{ marginBottom: '16px' }}>
+      <div className="lp-section-title">
+        <div>
+          <span>U-Shaped Floor Machine Layout (GSD) — {activeLine.style.name}</span>
+          <span className="lp-kpi-sub" style={{ marginLeft: '10px' }}>
+            {mode === 'before'
+              ? `Before: ${baseline.sim.outputPerHour.toFixed(1)} pcs/h`
+              : mode === 'naive'
+                ? `Naive Swap: ${naiveSim.outputPerHour.toFixed(1)} pcs/h`
+                : `After LinePulse Rebalance: ${plan.after.sim.outputPerHour.toFixed(1)} pcs/h`}
+          </span>
+        </div>
+
+        <div className="lp-segmented" role="group" aria-label="U-line simulation state">
+          <button
+            type="button"
+            className={`lp-seg-btn ${mode === 'before' ? 'active' : ''}`}
+            onClick={() => setMode('before')}
+          >
+            Baseline ({baseline.sim.outputPerHour.toFixed(1)})
+          </button>
+          <button
+            type="button"
+            className={`lp-seg-btn ${mode === 'naive' ? 'active naive' : ''}`}
+            onClick={() => setMode('naive')}
+          >
+            Naive Swap ({naiveSim.outputPerHour.toFixed(1)})
+          </button>
+          <button
+            type="button"
+            className={`lp-seg-btn ${mode === 'after' ? 'active after' : ''}`}
+            onClick={() => setMode('after')}
+          >
+            Rebalanced ({plan.after.sim.outputPerHour.toFixed(1)} pcs/h)
+          </button>
+        </div>
+      </div>
+
+      <div className="lp-dag-legend">
+        <span><i className="lp-dot lp-dot-green" /> Active Station</span>
+        <span><i className="lp-dot lp-dot-amber" /> Bottleneck Station</span>
+        <span><i className="lp-dot lp-dot-red" /> Machine Down / 0-Cap</span>
+        <span className="lp-uline-couple">↔ SQ # = Coupled Operator Walking Path (Couple O:P)</span>
+      </div>
+
+      <div className="lp-uline-board">
+        <div className="lp-uline-flow-label">INCOMING CUT BUNDLES → TOP LEG (LEFT → RIGHT)</div>
+        <div className="lp-uline-row">{topRow.map(renderSeat)}</div>
+
+        {turnSeat && (
+          <div className="lp-uline-turn-wrap">
+            <div className="lp-uline-turn-hint">↓ U-TURN FLOW ↓</div>
+            {renderSeat(turnSeat)}
+          </div>
+        )}
+
+        {bottomRow.length > 0 && (
+          <>
+            <div className="lp-uline-row">{bottomRow.map(renderSeat)}</div>
+            <div className="lp-uline-flow-label">
+              ← PACKING / HANGERS EXIT &nbsp;·&nbsp; BOTTOM LEG (RIGHT → LEFT) ←
+            </div>
+          </>
+        )}
+      </div>
+
+      {inspectedSeat && (
+        <div className="lp-dag-inspector">
+          <strong>Selected Workplace:</strong> {inspectedSeat.machineId} ({inspectedSeat.code}){' '}
+          {inspectedSeat.isDown ? (
+            <span className="lp-badge lp-badge-red">MACHINE DOWN</span>
+          ) : inspectedSeat.ops.length > 0 ? (
+            <>
+              · Operation(s):{' '}
+              <strong>
+                {inspectedSeat.ops.map((o) => `SQ ${o.displaySeq} ${o.name} (SMV ${o.smvMin}m)`).join(' + ')}
+              </strong>{' '}
+              · Operator(s):{' '}
+              <strong>
+                {inspectedSeat.operatorBadges
+                  .map(
+                    (b) =>
+                      `${b.operatorName} (${b.sharePct}%${
+                        b.isCoupled ? `, coupled with ${b.walkTargetLabel}` : ''
+                      })`
+                  )
+                  .join(', ')}
+              </strong>
+            </>
+          ) : (
+            <span>· Spare standby machine available for breakdown swap or Couple O:P</span>
+          )}
+        </div>
+      )}
+
+      <div className="lp-gsd-machines-strip">
+        <strong>MACHINE DETAILS:</strong>
+        {machineSummary.map((item) => (
+          <span key={item.code} className="lp-gsd-mchip">
+            <strong>{item.code}:</strong> {item.active}/{item.total} active
+            {item.down > 0 ? ` (${item.down} down)` : ''}
+          </span>
+        ))}
+        <span className="lp-gsd-mchip">
+          <strong>TOTAL W/P:</strong> {lineView.machines.length}
+        </span>
+      </div>
+    </div>
+  );
+}

@@ -11,6 +11,7 @@ export interface StationResult {
   operatorId: string;
   operationId: string;
   machineId: string;
+  share?: number;
   workSec: number;
   starvedSec: number;
   blockedSec: number;
@@ -105,10 +106,16 @@ function isMachineDownAt(windows: Array<[number, number]> | undefined, t: number
   return false;
 }
 
+const BUNDLE_WINDOW_SEC = 120;
+
 interface SimStation {
   operatorId: string;
   operationId: string;
   machineId: string;
+  share: number;
+  isShared: boolean;
+  sliceStart: number;
+  sliceEnd: number;
   validSkill: boolean;
   cycleSec: number;
   state: 'IDLE' | 'BUSY' | 'BLOCKED';
@@ -122,7 +129,8 @@ interface SimStation {
 
 /**
  * Deterministic discrete-time (dt = 1s) assembly DAG shift simulator with WIP-capped
- * inter-operation buffers, starvation, blocking, and machine downtime freezing.
+ * inter-operation buffers, starvation, blocking, machine downtime freezing, and
+ * time-sliced Couple O:P shared operator scheduling.
  */
 export function simulateShift(line: ProductionLine, shocks: ShockEvent[] = []): SimulationResult {
   validateLine(line);
@@ -130,6 +138,7 @@ export function simulateShift(line: ProductionLine, shocks: ShockEvent[] = []): 
   const capacity = computeCapacity(line, effective);
 
   const order = topoOrder(line.style);
+  const orderIndex = new Map(order.map((id, idx) => [id, idx]));
   const revOrder = [...order].reverse();
   const sinkId = order[order.length - 1]!;
   const shiftSec = Math.round(line.shiftMinutes * 60);
@@ -142,31 +151,65 @@ export function simulateShift(line: ProductionLine, shocks: ShockEvent[] = []): 
     stationsByOp.set(opId, []);
   }
 
-  const assignedPresentOps = new Set<string>();
+  const presentByOperator = new Map<string, typeof line.assignments>();
   for (const assignment of line.assignments) {
     if (!effective.presentOperatorIds.has(assignment.operatorId)) {
       continue;
     }
-    assignedPresentOps.add(assignment.operatorId);
-    const op = opById.get(assignment.operationId)!;
-    const operator = operatorById.get(assignment.operatorId)!;
-    const eff = operator.skills[op.machineType] ?? 0;
-    const rework = effective.reworkByOp.get(op.id) ?? 0;
-    const cycleSec = stationCycleSec(op, operator, rework);
+    const list = presentByOperator.get(assignment.operatorId) ?? [];
+    list.push(assignment);
+    presentByOperator.set(assignment.operatorId, list);
+  }
 
-    stationsByOp.get(op.id)!.push({
-      operatorId: assignment.operatorId,
-      operationId: assignment.operationId,
-      machineId: assignment.machineId,
-      validSkill: eff >= MIN_SKILL,
-      cycleSec,
-      state: 'IDLE',
-      remaining: 0,
-      workSec: 0,
-      starvedSec: 0,
-      blockedSec: 0,
-      downSec: 0,
-      pieces: 0,
+  const assignedPresentOps = new Set<string>();
+  for (const [operatorId, opAssignments] of presentByOperator.entries()) {
+    assignedPresentOps.add(operatorId);
+    const sorted = [...opAssignments].sort(
+      (a, b) => (orderIndex.get(a.operationId) ?? 0) - (orderIndex.get(b.operationId) ?? 0)
+    );
+    const totalShare = sorted.reduce((s, a) => s + (a.share ?? 1), 0);
+    const isShared = sorted.length > 1 || (sorted[0]!.share ?? 1) < 0.9999;
+    let cursor = 0;
+
+    sorted.forEach((assignment, idx) => {
+      const share = assignment.share ?? 1;
+      let sliceStart = 0;
+      let sliceEnd = BUNDLE_WINDOW_SEC;
+      if (isShared) {
+        sliceStart = Math.min(cursor, BUNDLE_WINDOW_SEC - 1);
+        if (idx === sorted.length - 1 && totalShare >= 0.999) {
+          sliceEnd = BUNDLE_WINDOW_SEC;
+        } else {
+          const width = Math.max(1, Math.round(share * BUNDLE_WINDOW_SEC));
+          sliceEnd = Math.min(BUNDLE_WINDOW_SEC, sliceStart + width);
+        }
+        cursor = sliceEnd;
+      }
+
+      const op = opById.get(assignment.operationId)!;
+      const operator = operatorById.get(operatorId)!;
+      const eff = operator.skills[op.machineType] ?? 0;
+      const rework = effective.reworkByOp.get(op.id) ?? 0;
+      const cycleSec = stationCycleSec(op, operator, rework);
+
+      stationsByOp.get(op.id)!.push({
+        operatorId,
+        operationId: assignment.operationId,
+        machineId: assignment.machineId,
+        share,
+        isShared,
+        sliceStart,
+        sliceEnd,
+        validSkill: eff >= MIN_SKILL,
+        cycleSec,
+        state: 'IDLE',
+        remaining: 0,
+        workSec: 0,
+        starvedSec: 0,
+        blockedSec: 0,
+        downSec: 0,
+        pieces: 0,
+      });
     });
   }
 
@@ -201,10 +244,14 @@ export function simulateShift(line: ProductionLine, shocks: ShockEvent[] = []): 
   };
 
   for (let t = 0; t < shiftSec; t++) {
+    const phase = t % BUNDLE_WINDOW_SEC;
     for (const opId of revOrder) {
       const op = opById.get(opId)!;
       const stations = stationsByOp.get(opId)!;
       for (const st of stations) {
+        if (st.isShared && (phase < st.sliceStart || phase >= st.sliceEnd)) {
+          continue;
+        }
         if (isMachineDownAt(effective.downWindows.get(st.machineId), t)) {
           st.downSec += 1;
           continue;
@@ -265,13 +312,17 @@ export function simulateShift(line: ProductionLine, shocks: ShockEvent[] = []): 
 
   for (const opId of order) {
     for (const st of stationsByOp.get(opId)!) {
-      const avail = shiftSec - st.downSec;
+      const activeSec = st.isShared
+        ? st.workSec + st.starvedSec + st.blockedSec + st.downSec
+        : shiftSec;
+      const avail = activeSec - st.downSec;
       totalWaitSec += st.starvedSec + st.blockedSec;
       totalAvailSec += avail;
       stationResults.push({
         operatorId: st.operatorId,
         operationId: st.operationId,
         machineId: st.machineId,
+        ...(st.share < 0.9999 ? { share: st.share } : {}),
         workSec: st.workSec,
         starvedSec: st.starvedSec,
         blockedSec: st.blockedSec,
@@ -285,13 +336,15 @@ export function simulateShift(line: ProductionLine, shocks: ShockEvent[] = []): 
   const operations: OperationSimResult[] = [];
   const unstaffedOperationIds: string[] = [];
   for (const opId of order) {
-    const count = stationsByOp.get(opId)!.length;
-    if (count === 0) {
+    const stList = stationsByOp.get(opId)!;
+    if (stList.length === 0) {
       unstaffedOperationIds.push(opId);
     }
+    const effectiveStations =
+      Math.round(stList.reduce((sum, st) => sum + st.share, 0) * 100) / 100;
     operations.push({
       operationId: opId,
-      stations: count,
+      stations: effectiveStations,
       finalQueue: out.get(opId)!,
       maxQueue: maxQueue.get(opId)!,
     });

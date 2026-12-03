@@ -9,12 +9,13 @@ import {
 } from './types';
 
 export interface RebalanceMove {
-  kind: 'REMOVE_ABSENT' | 'MACHINE_SWAP' | 'REASSIGN';
+  kind: 'REMOVE_ABSENT' | 'MACHINE_SWAP' | 'REASSIGN' | 'COUPLE';
   operatorId: string;
   fromOperationId: string | null;
   toOperationId: string | null;
   fromMachineId: string | null;
   toMachineId: string | null;
+  share?: number;
   reason: string;
 }
 
@@ -133,26 +134,55 @@ export function rebalance(
   assignments = remainingAfterAbsent;
 
   // 2. Repair: swap machines down for the entire shift to the lowest-id free machine of same type.
-  const usedMachineIds = new Set(assignments.map((a) => a.machineId));
+  const machineOwners = new Map<string, string>();
+  const machineShareSum = new Map<string, number>();
+  for (const a of assignments) {
+    machineOwners.set(a.machineId, a.operatorId);
+    machineShareSum.set(a.machineId, (machineShareSum.get(a.machineId) ?? 0) + (a.share ?? 1));
+  }
+
   const repaired: Assignment[] = [];
   for (const a of assignments) {
+    const share = a.share ?? 1;
     const downSec = downSecondsInShift(effective.downWindows.get(a.machineId));
     if (downSec >= shiftSec) {
       const operation = opById.get(a.operationId)!;
-      const replacementId = findLowestFreeMachine(
+      const usedMachineIds = new Set(machineOwners.keys());
+      let replacementId = findLowestFreeMachine(
         line,
         operation.machineType,
         usedMachineIds,
         effective.downWindows,
         shiftSec
       );
-      usedMachineIds.delete(a.machineId);
+      if (!replacementId) {
+        // Same-operator shared machine fallback if operator already holds an up-machine of same type with free share
+        const sameOpMachine = line.machines.find(
+          (m) =>
+            m.type === operation.machineType &&
+            machineOwners.get(m.id) === a.operatorId &&
+            downSecondsInShift(effective.downWindows.get(m.id)) < shiftSec &&
+            (machineShareSum.get(m.id) ?? 0) + share <= 1.0001
+        );
+        replacementId = sameOpMachine?.id ?? null;
+      }
+
+      const prevShareLeft = (machineShareSum.get(a.machineId) ?? share) - share;
+      if (prevShareLeft <= 1e-6) {
+        machineOwners.delete(a.machineId);
+        machineShareSum.delete(a.machineId);
+      } else {
+        machineShareSum.set(a.machineId, prevShareLeft);
+      }
+
       if (replacementId) {
-        usedMachineIds.add(replacementId);
+        machineOwners.set(replacementId, a.operatorId);
+        machineShareSum.set(replacementId, (machineShareSum.get(replacementId) ?? 0) + share);
         repaired.push({
           operatorId: a.operatorId,
           operationId: a.operationId,
           machineId: replacementId,
+          ...(a.share !== undefined ? { share: a.share } : {}),
         });
         moves.push({
           kind: 'MACHINE_SWAP',
@@ -161,6 +191,7 @@ export function rebalance(
           toOperationId: a.operationId,
           fromMachineId: a.machineId,
           toMachineId: replacementId,
+          ...(a.share !== undefined ? { share: a.share } : {}),
           reason: `${a.machineId} is down for the full shift; swapped ${a.operatorId} on ${operation.name} to free ${operation.machineType} machine ${replacementId}.`,
         });
       } else {
@@ -185,7 +216,7 @@ export function rebalance(
   const naiveCap = repairMoves.length === 0 ? beforeCap : computeCapacity(naiveLine, effective);
   const naiveSim = repairMoves.length === 0 ? beforeSim : simulateShift(naiveLine, shocks);
 
-  // 3. Improve loop: iteratively assign best candidate to bottleneck operation.
+  // 3. Improve loop: Phase A = full reassign/unassigned; Phase B = GSD Couple O:P (multi-operation sharing).
   for (let iter = 0; iter < maxIterations; iter++) {
     const currentLine = cloneLineWithAssignments(line, assignments);
     const currentCap = computeCapacity(currentLine, effective);
@@ -195,22 +226,29 @@ export function rebalance(
     const currentMin = currentCap.linePiecesPerHour;
     const currentRates = sortedRates(currentCap);
 
-    const assignmentByOp = new Map(assignments.map((a) => [a.operatorId, a]));
+    const assignsByOp = new Map<string, Assignment[]>();
+    for (const a of assignments) {
+      const list = assignsByOp.get(a.operatorId) ?? [];
+      list.push(a);
+      assignsByOp.set(a.operatorId, list);
+    }
 
     const unassignedCandidates = line.operators
-      .filter((op) => effective.presentOperatorIds.has(op.id) && !assignmentByOp.has(op.id))
+      .filter((op) => effective.presentOperatorIds.has(op.id) && !assignsByOp.has(op.id))
       .filter((op) => (op.skills[reqType] ?? 0) >= MIN_SKILL)
       .sort((a, b) => compareIdsAsc(a.id, b.id));
 
     const assignedCandidates = line.operators
       .filter((op) => {
-        const a = assignmentByOp.get(op.id);
-        if (a === undefined || a.operationId === bottleneckId || (op.skills[reqType] ?? 0) < MIN_SKILL) {
+        const list = assignsByOp.get(op.id);
+        if (!list || list.length !== 1) return false;
+        const a = list[0]!;
+        if ((a.share ?? 1) < 0.99 || a.operationId === bottleneckId || (op.skills[reqType] ?? 0) < MIN_SKILL) {
           return false;
         }
         const sourceCap = currentCap.perOperation[a.operationId];
-        // Never strip the sole active operator off a working operation.
-        if (sourceCap && sourceCap.piecesPerHour > 1e-9 && sourceCap.stations <= 1) {
+        // Never strip the sole active operator off a working operation during full REASSIGN.
+        if (sourceCap && sourceCap.piecesPerHour > 1e-9 && sourceCap.stations <= 1.05) {
           return false;
         }
         return true;
@@ -220,17 +258,20 @@ export function rebalance(
     const orderedCandidates = [...unassignedCandidates, ...assignedCandidates];
 
     let best: {
+      kind: 'REASSIGN' | 'COUPLE';
       operatorId: string;
       fromOperationId: string | null;
       fromMachineId: string | null;
       toMachineId: string;
+      share?: number;
       rates: number[];
       skill: number;
       nextAssignments: Assignment[];
+      reason: string;
     } | null = null;
 
     for (const candidate of orderedCandidates) {
-      const existing = assignmentByOp.get(candidate.id);
+      const existing = assignsByOp.get(candidate.id)?.[0];
       const nextUsed = new Set(assignments.map((a) => a.machineId));
       if (existing) {
         nextUsed.delete(existing.machineId);
@@ -271,7 +312,10 @@ export function rebalance(
           (skill > best.skill + 1e-9 ||
             (Math.abs(skill - best.skill) <= 1e-9 && compareIdsAsc(candidate.id, best.operatorId) < 0)))
       ) {
+        const opLabel = operatorById.get(candidate.id)?.name ?? candidate.id;
+        const skillPct = Math.round(skill * 100);
         best = {
+          kind: 'REASSIGN',
           operatorId: candidate.id,
           fromOperationId: existing?.operationId ?? null,
           fromMachineId: existing?.machineId ?? null,
@@ -279,7 +323,142 @@ export function rebalance(
           rates: trialRates,
           skill,
           nextAssignments,
+          reason: `${bottleneckOp.name} is the bottleneck (${currentMin.toFixed(1)} pcs/h); ${opLabel} has ${reqType} skill ${skillPct}% and machine ${freeMachineId} is free.`,
         };
+      }
+    }
+
+    // Phase 3B: GSD Couple O:P — share one multi-skill operator across 2-3 low-SMV operations
+    // when operators < operations (0-capacity station) or a solo station has >2.4x excess capacity.
+    if (!best) {
+      const usedMachinesAll = new Set(assignments.map((a) => a.machineId));
+      const freeMachineForCouple = findLowestFreeMachine(
+        line,
+        reqType,
+        usedMachinesAll,
+        effective.downWindows,
+        shiftSec
+      );
+
+      const isGsdCoupledMode =
+        line.dataSource === 'real' || assignments.some((a) => (a.share ?? 1) < 0.999);
+
+      const coupleCandidates = line.operators
+        .filter((op) => {
+          if (!effective.presentOperatorIds.has(op.id)) return false;
+          if ((op.skills[reqType] ?? 0) < MIN_SKILL) return false;
+          const list = assignsByOp.get(op.id);
+          if (!list || list.length === 0) return false;
+          if (list.some((a) => a.operationId === bottleneckId)) return false;
+          const maxExistingOps = currentMin < 1e-9 ? 3 : isGsdCoupledMode ? 2 : 1;
+          if (list.length > maxExistingOps) return false;
+          const usedShare = list.reduce((s, a) => s + (a.share ?? 1), 0);
+          if (usedShare < 0.85) return true;
+          if (currentMin < 1e-9) return true;
+          const minExcessRatio = isGsdCoupledMode ? 1.35 : 2.4;
+          return list.every(
+            (a) => (currentCap.perOperation[a.operationId]?.piecesPerHour ?? 0) > currentMin * minExcessRatio
+          );
+        })
+        .sort((a, b) => compareIdsAsc(a.id, b.id));
+
+      for (const candidate of coupleCandidates) {
+        const list = assignsByOp.get(candidate.id)!;
+        const usedShare = list.reduce((s, a) => s + (a.share ?? 1), 0);
+        const skill = candidate.skills[reqType] ?? 0;
+        const opLabel = operatorById.get(candidate.id)?.name ?? candidate.id;
+        const skillPct = Math.round(skill * 100);
+
+        // Determine target machine: free machine first, otherwise share candidate's own compatible machine (e.g. BTMC 24+25)
+        let targetMachineId = freeMachineForCouple;
+        let requiresSameMachineShare = false;
+        if (!targetMachineId) {
+          const compatibleOwn = list.find(
+            (a) =>
+              opById.get(a.operationId)?.machineType === reqType &&
+              downSecondsInShift(effective.downWindows.get(a.machineId)) < shiftSec
+          );
+          if (compatibleOwn) {
+            targetMachineId = compatibleOwn.machineId;
+            requiresSameMachineShare = true;
+          }
+        }
+        if (!targetMachineId) {
+          continue;
+        }
+
+        const freeShare = Math.round((1 - usedShare) * 100) / 100;
+        const shareGrid =
+          freeShare >= 0.15 && !requiresSameMachineShare
+            ? [freeShare]
+            : list.length === 1
+              ? [0.2, 0.25, 0.3, 0.35, 0.4, 0.45, 0.5, 0.55, 0.6, 0.65, 0.7, 0.75, 0.8]
+              : [0.25, 0.3, 0.35, 0.4];
+
+        for (const targetShare of shareGrid) {
+          let updatedOwn: Assignment[];
+          if (freeShare >= 0.15 && !requiresSameMachineShare && targetShare <= freeShare + 1e-6) {
+            updatedOwn = list.map((a) => ({ ...a }));
+          } else {
+            const scale = (1 - targetShare) / usedShare;
+            updatedOwn = list.map((a) => ({
+              ...a,
+              share: Math.max(0.05, Math.floor((a.share ?? 1) * scale * 1000) / 1000),
+            }));
+          }
+
+          // Verify same-machine share cap if sharing targetMachineId
+          const machineTotalAfter =
+            updatedOwn
+              .filter((a) => a.machineId === targetMachineId)
+              .reduce((s, a) => s + (a.share ?? 1), 0) + targetShare;
+          if (machineTotalAfter > 1.0001) {
+            continue;
+          }
+
+          const nextAssignments = assignments
+            .filter((a) => a.operatorId !== candidate.id)
+            .concat(updatedOwn, {
+              operatorId: candidate.id,
+              operationId: bottleneckId,
+              machineId: targetMachineId,
+              share: targetShare,
+            });
+
+          const trialCap = computeCapacity(cloneLineWithAssignments(line, nextAssignments), effective);
+          if (trialCap.linePiecesPerHour <= currentMin + 1.0) {
+            continue;
+          }
+          const trialRates = sortedRates(trialCap);
+          if (compareSortedRates(trialRates, currentRates) <= 0) {
+            continue;
+          }
+
+          const cmpBest = best ? compareSortedRates(trialRates, best.rates) : 1;
+          if (
+            !best ||
+            cmpBest > 0 ||
+            (cmpBest === 0 &&
+              (skill > best.skill + 1e-9 ||
+                (Math.abs(skill - best.skill) <= 1e-9 && compareIdsAsc(candidate.id, best.operatorId) < 0)))
+          ) {
+            const primarySourceName = opById.get(list[0]!.operationId)?.name ?? list[0]!.operationId;
+            const pctTarget = Math.round(targetShare * 100);
+            const pctKeep = 100 - pctTarget;
+            best = {
+              kind: 'COUPLE',
+              operatorId: candidate.id,
+              fromOperationId: list[0]!.operationId,
+              fromMachineId: list[0]!.machineId,
+              toMachineId: targetMachineId,
+              share: targetShare,
+              rates: trialRates,
+              skill,
+              nextAssignments,
+              reason: `Couple O:P — ${opLabel} shares shift (${pctKeep}% ${primarySourceName} + ${pctTarget}% ${bottleneckOp.name} on ${targetMachineId}, ${reqType} ${skillPct}%) to clear ${currentMin.toFixed(1)} pcs/h bottleneck.`,
+            };
+          }
+        }
       }
     }
 
@@ -288,16 +467,15 @@ export function rebalance(
     }
 
     assignments = best.nextAssignments;
-    const opLabel = operatorById.get(best.operatorId)?.name ?? best.operatorId;
-    const skillPct = Math.round(best.skill * 100);
     moves.push({
-      kind: 'REASSIGN',
+      kind: best.kind,
       operatorId: best.operatorId,
       fromOperationId: best.fromOperationId,
       toOperationId: bottleneckId,
       fromMachineId: best.fromMachineId,
       toMachineId: best.toMachineId,
-      reason: `${bottleneckOp.name} is the bottleneck (${currentMin.toFixed(1)} pcs/h); ${opLabel} has ${reqType} skill ${skillPct}% and machine ${best.toMachineId} is free.`,
+      ...(best.share !== undefined ? { share: best.share } : {}),
+      reason: best.reason,
     });
   }
 

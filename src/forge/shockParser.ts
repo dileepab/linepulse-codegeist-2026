@@ -41,12 +41,17 @@ function normalizeMachineAlias(text: string, line: ProductionLine): string[] {
   const aliasRules: Array<[RegExp, string]> = [
     [/OVERLOCK\s*#?\s*0?(\d+)/gi, 'M-OL-'],
     [/FLATLOCK\s*#?\s*0?(\d+)/gi, 'M-FL-'],
+    [/ZIGZAG\s*#?\s*0?(\d+)/gi, 'M-ZZ-'],
+    [/ZZAG\s*#?\s*0?(\d+)/gi, 'M-ZZ-'],
     [/SNLS\s*#?\s*0?(\d+)/gi, 'M-SN-'],
+    [/DNLS\s*#?\s*0?(\d+)/gi, 'M-DN-'],
     [/BARTACK\s*#?\s*0?(\d+)/gi, 'M-BT-'],
+    [/BTMC\s*#?\s*0?(\d+)/gi, 'M-BT-'],
     [/QC\s*#?\s*0?(\d+)/gi, 'M-QC-'],
   ];
 
-  const linePrefix = line.id === 'line-a' ? '' : `${line.id.replace(/^line-/, '')}-`;
+  const rawLineKey = line.id.replace(/^line-/, '').replace(/^gsd-/, '');
+  const linePrefix = line.id === 'line-a' ? '' : `${rawLineKey === 'bra' ? 'kti' : rawLineKey === 'brief' ? 'sn' : rawLineKey === 'body' ? 'bo' : rawLineKey}-`;
   for (const [regex, prefix] of aliasRules) {
     let match: RegExpExecArray | null;
     while ((match = regex.exec(text)) !== null) {
@@ -84,8 +89,13 @@ export function parseJiraIssueToShocks(
   let targetLine = lines.find((l) => l.id === defaultLineId) ?? lines[0]!;
   for (const l of lines) {
     const lineTag = l.id.toLowerCase();
-    const shortTag = l.id.replace('-', ' ').toLowerCase();
-    if (lower.includes(lineTag) || lower.includes(shortTag)) {
+    const shortTag = l.id.replace(/-/g, ' ').toLowerCase();
+    const styleCode = l.style.styleId.replace(/^gsd-/, '').toLowerCase();
+    if (
+      lower.includes(lineTag) ||
+      lower.includes(shortTag) ||
+      (styleCode.length >= 5 && lower.includes(styleCode))
+    ) {
       targetLine = l;
       break;
     }

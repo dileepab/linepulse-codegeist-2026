@@ -1,8 +1,7 @@
 import { kvs } from '@forge/kvs';
 import {
   LINE_A,
-  LINE_B,
-  LINE_C,
+  PLANT_PRESET,
   REPRESENTATIVE_PAYROLL,
   addWorkingDays,
   createDemoPo,
@@ -150,35 +149,32 @@ export function recomputeLineShocks(state: PlantState, lineId: string): ShockEve
   return list;
 }
 
-/** Builds a clean default state from representative apparel presets. */
+/** Builds a clean default state from representative and anonymized real GSD apparel presets. */
 export function createInitialPlantState(
   selectedProjectKey: string | null = null,
   todayDate: string = new Date().toISOString().slice(0, 10)
 ): PlantState {
+  const lines = PLANT_PRESET.lines.map((l) => cloneJson(l));
+  const shocksByLine: Record<string, ShockEvent[]> = {};
+  const issueShocksByLine: Record<string, Record<string, ShockEvent[]>> = {};
+  const manualShocksByLine: Record<string, ShockEvent[]> = {};
+  for (const l of lines) {
+    shocksByLine[l.id] = [];
+    issueShocksByLine[l.id] = {};
+    manualShocksByLine[l.id] = [];
+  }
   return {
     version: 1,
     selectedProjectKey,
     activeLineId: LINE_A.id,
     currency: 'USD',
-    lines: [cloneJson(LINE_A), cloneJson(LINE_B), cloneJson(LINE_C)],
+    lines,
     po: createDemoPo(todayDate, 3),
     poCutoffCustom: false,
     payroll: { ...REPRESENTATIVE_PAYROLL },
-    shocksByLine: {
-      [LINE_A.id]: [],
-      [LINE_B.id]: [],
-      [LINE_C.id]: [],
-    },
-    issueShocksByLine: {
-      [LINE_A.id]: {},
-      [LINE_B.id]: {},
-      [LINE_C.id]: {},
-    },
-    manualShocksByLine: {
-      [LINE_A.id]: [],
-      [LINE_B.id]: [],
-      [LINE_C.id]: [],
-    },
+    shocksByLine,
+    issueShocksByLine,
+    manualShocksByLine,
     seeded: null,
     lastAlertHashes: {},
     commentCooldowns: {},
@@ -187,20 +183,31 @@ export function createInitialPlantState(
 }
 
 /**
- * Loads persisted PlantState from Forge KVS, initializing defaults on first run and
- * auto-healing stale relative PO cutoff dates when judging runs in future weeks.
+ * Loads persisted PlantState from Forge KVS, initializing defaults on first run,
+ * migrating newly added GSD preset lines, and auto-healing stale relative PO cutoff dates.
  */
 export async function loadPlantState(
   todayDate: string = new Date().toISOString().slice(0, 10)
 ): Promise<PlantState> {
   const existing = await kvs.get<PlantState>(STATE_KEY);
   if (existing && existing.version === 1 && Array.isArray(existing.lines) && existing.lines.length > 0) {
+    let dirty = false;
+    const existingIds = new Set(existing.lines.map((l) => l.id));
+    for (const presetLine of PLANT_PRESET.lines) {
+      if (!existingIds.has(presetLine.id)) {
+        existing.lines.push(cloneJson(presetLine));
+        dirty = true;
+      }
+    }
     ensureShockBuckets(existing);
     if (!existing.poCutoffCustom && workingDaysBetween(todayDate, existing.po.cutoffDate) <= 0) {
       existing.po = {
         ...existing.po,
         cutoffDate: addWorkingDays(todayDate, 3),
       };
+      dirty = true;
+    }
+    if (dirty) {
       await kvs.set(STATE_KEY, existing);
     }
     return existing;
