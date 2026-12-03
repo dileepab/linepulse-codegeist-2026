@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import InfoTip from './InfoTip';
 
 export default function ULineLayout({
   activeLine,
@@ -229,7 +230,10 @@ export default function ULineLayout({
     <div className="lp-card" style={{ marginBottom: '16px' }}>
       <div className="lp-section-title">
         <div>
-          <span>U-Shaped Floor Machine Layout (GSD) — {activeLine.style.name}</span>
+          <span>
+            U-Shaped Floor Machine Layout (GSD) — {activeLine.style.name}
+            <InfoTip term="uLine" />
+          </span>
           <span className="lp-kpi-sub" style={{ marginLeft: '10px' }}>
             {mode === 'before'
               ? `Before: ${baseline.sim.outputPerHour.toFixed(1)} pcs/h`
@@ -268,7 +272,10 @@ export default function ULineLayout({
         <span><i className="lp-dot lp-dot-green" /> Active Station</span>
         <span><i className="lp-dot lp-dot-amber" /> Bottleneck Station</span>
         <span><i className="lp-dot lp-dot-red" /> Machine Down / 0-Cap</span>
-        <span className="lp-uline-couple">↔ SQ # = Coupled Operator Walking Path (Couple O:P)</span>
+        <span className="lp-uline-couple">
+          ↔ SQ # = Coupled Operator Walking Path (Couple O:P)
+          <InfoTip term="couple" />
+        </span>
       </div>
 
       <div className="lp-uline-board">

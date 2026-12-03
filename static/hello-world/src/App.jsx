@@ -1,8 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { invoke, view } from '@forge/bridge';
 import DagFlowGraph from './DagFlowGraph';
 import { formatMoney, riskBadgeClass } from './formatUtils';
+import GlossaryDialog from './GlossaryDialog';
 import HandoverTab from './HandoverTab';
+import InfoTip from './InfoTip';
 import IssuePanelView from './IssuePanelView';
 import ULineLayout from './ULineLayout';
 
@@ -25,6 +27,7 @@ function App() {
   const [smvDrafts, setSmvDrafts] = useState({});
   const [poQtyDraft, setPoQtyDraft] = useState('');
   const [poCutoffDraft, setPoCutoffDraft] = useState('');
+  const glossaryRef = useRef(null);
 
   const syncDraftsFromPayload = (payload) => {
     const nextSmvs = {};
@@ -215,6 +218,7 @@ function App() {
             <span className={`lp-badge ${isRealGsd ? 'lp-badge-green' : 'lp-badge-blue'}`}>
               {isRealGsd ? 'Anonymized Real GSD Data' : 'Representative Data'}
             </span>
+            <InfoTip term="dataSource" />
           </div>
           <p className="lp-subtitle">
             GSD Sewing Line Simulator, Couple O:P Multi-Operation Balancer, U-Line Layout &amp; Jira Sync
@@ -284,12 +288,23 @@ function App() {
           >
             Reset
           </button>
+          <button
+            type="button"
+            className="lp-btn"
+            onClick={() => glossaryRef.current?.showModal()}
+            aria-haspopup="dialog"
+          >
+            ⓘ What does this mean?
+          </button>
         </div>
       </div>
 
       {/* Quick Style Preset Bar */}
       <div className="lp-preset-bar">
-        <strong style={{ fontSize: '11px', color: '#5e6c84' }}>QUICK STYLE PRESETS:</strong>
+        <strong style={{ fontSize: '11px', color: '#5e6c84' }}>
+          QUICK STYLE PRESETS:
+          <InfoTip term="presetLabel" />
+        </strong>
         {FEATURED_PRESETS.filter((fp) => lines.some((l) => l.id === fp.id)).map((fp) => (
           <button
             key={fp.id}
@@ -402,6 +417,7 @@ function App() {
             <div className="lp-card">
               <div className="lp-kpi-label">
                 {showNaiveTier ? 'Line Output (Raw → Naive → LinePulse)' : 'Line Output (Before → After)'}
+                <InfoTip term="rawNaiveLinePulse" />
               </div>
               <div className="lp-kpi-value" style={showNaiveTier ? { fontSize: '19px' } : undefined}>
                 {showNaiveTier
@@ -417,7 +433,10 @@ function App() {
             </div>
 
             <div className="lp-card">
-              <div className="lp-kpi-label">Operator Wait Time</div>
+              <div className="lp-kpi-label">
+                Operator Wait Time
+                <InfoTip term="wait" />
+              </div>
               <div className="lp-kpi-value">
                 {baseline.sim.operatorWaitPct.toFixed(1)}% → {plan.after.sim.operatorWaitPct.toFixed(1)}%
               </div>
@@ -431,6 +450,7 @@ function App() {
             <div className="lp-card">
               <div className="lp-kpi-label">
                 Vessel Cutoff ({po.id} · {po.cutoffDate})
+                <InfoTip term="vesselCutoff" />
               </div>
               <div className="lp-kpi-value" style={{ fontSize: '18px' }}>
                 <span className={riskBadgeClass(baseline.poRisk.status)}>{baseline.poRisk.status}</span>
@@ -453,7 +473,10 @@ function App() {
             </div>
 
             <div className="lp-card">
-              <div className="lp-kpi-label">Shift Economics ({currency})</div>
+              <div className="lp-kpi-label">
+                Shift Economics ({currency})
+                <InfoTip term="fob" />
+              </div>
               <div className="lp-kpi-value">
                 +${economicsDiff.extraRevenueUSD.toFixed(2)} FOB
               </div>
@@ -470,22 +493,37 @@ function App() {
             <div className="lp-gsd-summary-grid">
               <div className="lp-card">
                 <div className="lp-section-title" style={{ marginBottom: '4px' }}>
-                  <span>GSD Balancing Details ({activeLine.style.name})</span>
-                  <span className="lp-badge lp-badge-purple">
-                    Couple O:P: {(gsdAfter || gsdBaseline).coupledOperatorIds.length} Shared Operator(s)
+                  <span>
+                    GSD Balancing Details ({activeLine.style.name})
+                    <InfoTip term="gsd" />
+                  </span>
+                  <span style={{ display: 'inline-flex', alignItems: 'center' }}>
+                    <span className="lp-badge lp-badge-purple">
+                      Couple O:P: {(gsdAfter || gsdBaseline).coupledOperatorIds.length} Shared Operator(s)
+                    </span>
+                    <InfoTip term="couple" />
                   </span>
                 </div>
                 <div className="lp-gsd-kv-grid">
                   <div className="lp-gsd-kv">
-                    <div className="lp-gsd-kv-lbl">Total SMV</div>
+                    <div className="lp-gsd-kv-lbl">
+                      Total SMV
+                      <InfoTip term="totalSmv" />
+                    </div>
                     <div className="lp-gsd-kv-val">{gsdBaseline.totalSmv.toFixed(3)} m</div>
                   </div>
                   <div className="lp-gsd-kv">
-                    <div className="lp-gsd-kv-lbl">Balancing Time (Pitch)</div>
+                    <div className="lp-gsd-kv-lbl">
+                      Balancing Time (Pitch)
+                      <InfoTip term="pitch" />
+                    </div>
                     <div className="lp-gsd-kv-val">{gsdBaseline.balancingTimeMin.toFixed(2)} m</div>
                   </div>
                   <div className="lp-gsd-kv">
-                    <div className="lp-gsd-kv-lbl">Present Operators (Mo)</div>
+                    <div className="lp-gsd-kv-lbl">
+                      Present Operators (Mo)
+                      <InfoTip term="mo" />
+                    </div>
                     <div className="lp-gsd-kv-val">
                       {gsdBaseline.manpower} / {activeLine.operators.length}{' '}
                       <span style={{ fontSize: '11px', fontWeight: 600, color: '#5e6c84' }}>
@@ -494,19 +532,28 @@ function App() {
                     </div>
                   </div>
                   <div className="lp-gsd-kv">
-                    <div className="lp-gsd-kv-lbl">Active Workplaces (W/P)</div>
+                    <div className="lp-gsd-kv-lbl">
+                      Active Workplaces (W/P)
+                      <InfoTip term="wp" />
+                    </div>
                     <div className="lp-gsd-kv-val">
                       {(gsdAfter || gsdBaseline).activeWorkplaces} / {gsdBaseline.totalWorkplaces}
                     </div>
                   </div>
                   <div className="lp-gsd-kv">
-                    <div className="lp-gsd-kv-lbl">100% GSD Target</div>
+                    <div className="lp-gsd-kv-lbl">
+                      100% GSD Target
+                      <InfoTip term="target" />
+                    </div>
                     <div className="lp-gsd-kv-val">
                       {gsdBaseline.targetRows[0] ? `${gsdBaseline.targetRows[0].pct100} pcs/h` : '—'}
                     </div>
                   </div>
                   <div className="lp-gsd-kv">
-                    <div className="lp-gsd-kv-lbl">Simulated Output</div>
+                    <div className="lp-gsd-kv-lbl">
+                      Simulated Output
+                      <InfoTip term="simulatedOutput" />
+                    </div>
                     <div className="lp-gsd-kv-val" style={{ color: '#006644' }}>
                       {plan.after.sim.outputPerHour.toFixed(1)} pcs/h
                     </div>
@@ -516,12 +563,18 @@ function App() {
 
               <div className="lp-card">
                 <div className="lp-section-title" style={{ marginBottom: '6px' }}>
-                  <span>GSD TARGET. Pcs (By Manpower &amp; Efficiency %)</span>
+                  <span>
+                    GSD TARGET. Pcs (By Manpower &amp; Efficiency %)
+                    <InfoTip term="target" />
+                  </span>
                 </div>
                 <table className="lp-table">
                   <thead>
                     <tr>
-                      <th>Mo (Ops)</th>
+                      <th>
+                        Mo (Ops)
+                        <InfoTip term="mo" />
+                      </th>
                       <th>120%</th>
                       <th className="lp-target-highlight">100%</th>
                       <th>80%</th>
@@ -546,7 +599,10 @@ function App() {
 
           {/* View Switcher: U-Shaped Machine Layout vs Dependency DAG */}
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-            <span className="lp-badge lp-badge-blue">STEP 3 · FLOOR LAYOUT &amp; FLOW TWIN</span>
+            <span style={{ display: 'inline-flex', alignItems: 'center' }}>
+              <span className="lp-badge lp-badge-blue">STEP 3 · FLOOR LAYOUT &amp; FLOW TWIN</span>
+              <InfoTip term="uLine" />
+            </span>
             <div className="lp-segmented">
               <button
                 type="button"
@@ -591,6 +647,7 @@ function App() {
                   <span className="lp-badge lp-badge-blue" style={{ marginRight: '6px' }}>STEP 1</span>
                   GSD Operation Breakdown ({activeLine.style.name}) — Bottleneck:{' '}
                   <code>{plan.after.capacity.bottleneckOperationId}</code>
+                  <InfoTip term="bottleneck" />
                   {plan.moves.length > 0 && (
                     <span className="lp-badge lp-badge-green" style={{ marginLeft: '6px' }}>
                       Rebalanced Preview
@@ -630,14 +687,35 @@ function App() {
               <table className="lp-table">
                 <thead>
                   <tr>
-                    <th>SQ</th>
+                    <th>
+                      SQ
+                      <InfoTip term="sq" />
+                    </th>
                     <th>Operation</th>
-                    <th>M/C</th>
-                    <th>SMV (min)</th>
-                    <th>Calc W/P</th>
-                    <th>Act Eff.</th>
-                    <th>Cap (pcs/h)</th>
-                    <th>Wait (m)</th>
+                    <th>
+                      M/C
+                      <InfoTip term="machineCodes" />
+                    </th>
+                    <th>
+                      SMV (min)
+                      <InfoTip term="smv" />
+                    </th>
+                    <th>
+                      Calc W/P
+                      <InfoTip term="calcWp" />
+                    </th>
+                    <th>
+                      Act Eff.
+                      <InfoTip term="actEff" />
+                    </th>
+                    <th>
+                      Cap (pcs/h)
+                      <InfoTip term="capacity" />
+                    </th>
+                    <th>
+                      Wait (m)
+                      <InfoTip term="wait" />
+                    </th>
                   </tr>
                 </thead>
                 <tbody>
@@ -696,6 +774,7 @@ function App() {
                   <span>
                     <span className="lp-badge lp-badge-blue" style={{ marginRight: '6px' }}>STEP 2</span>
                     What-If Floor Shocks (Attendance &amp; Machines)
+                    <InfoTip term="shocks" />
                   </span>
                   <span className="lp-badge lp-badge-amber">{shocks.length} active</span>
                 </div>
@@ -740,6 +819,7 @@ function App() {
                   <span>
                     <span className="lp-badge lp-badge-blue" style={{ marginRight: '6px' }}>STEP 3</span>
                     Recommended Rebalance &amp; Couple O:P Moves ({plan.moves.length})
+                    <InfoTip term="moveTypes" />
                   </span>
                   <button
                     className="lp-btn lp-btn-success"
@@ -797,6 +877,7 @@ function App() {
           </div>
         </>
       )}
+      <GlossaryDialog ref={glossaryRef} />
     </div>
   );
 }

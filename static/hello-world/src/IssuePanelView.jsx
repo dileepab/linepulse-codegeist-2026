@@ -1,5 +1,6 @@
 import React from 'react';
 import { riskBadgeClass } from './formatUtils';
+import InfoTip from './InfoTip';
 
 export default function IssuePanelView({
   data,
@@ -47,7 +48,10 @@ export default function IssuePanelView({
 
       <div className="lp-kpis" style={{ gridTemplateColumns: 'repeat(3, minmax(0, 1fr))' }}>
         <div className="lp-card">
-          <div className="lp-kpi-label">Line Output</div>
+          <div className="lp-kpi-label">
+            Line Output
+            <InfoTip term="rawNaiveLinePulse" />
+          </div>
           <div className="lp-kpi-value" style={{ fontSize: '18px' }}>
             {ctx.beforeOutputPerHour.toFixed(1)} → {ctx.afterOutputPerHour.toFixed(1)} pcs/h
           </div>
@@ -63,7 +67,10 @@ export default function IssuePanelView({
         </div>
 
         <div className="lp-card">
-          <div className="lp-kpi-label">Wait &amp; Bottleneck</div>
+          <div className="lp-kpi-label">
+            Wait &amp; Bottleneck
+            <InfoTip term="wait" />
+          </div>
           <div className="lp-kpi-value" style={{ fontSize: '18px' }}>
             {ctx.beforeWaitPct.toFixed(1)}% → {ctx.afterWaitPct.toFixed(1)}%
           </div>
@@ -73,7 +80,10 @@ export default function IssuePanelView({
         </div>
 
         <div className="lp-card">
-          <div className="lp-kpi-label">PO Cutoff ({data.po.id})</div>
+          <div className="lp-kpi-label">
+            PO Cutoff ({data.po.id})
+            <InfoTip term="vesselCutoff" />
+          </div>
           <div className="lp-kpi-value" style={{ fontSize: '16px' }}>
             <span className={riskBadgeClass(ctx.beforePoRisk)}>{ctx.beforePoRisk}</span> →{' '}
             <span className={riskBadgeClass(ctx.afterPoRisk)}>{ctx.afterPoRisk}</span>
