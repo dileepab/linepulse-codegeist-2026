@@ -162,20 +162,49 @@ export default function ULineLayout({
           ? Math.min(...ops.map((o) => o.displaySeq))
           : baselineSeqByMachine.get(m.id) ?? 100 + rawIdx;
 
-      const operatorBadges = mAssigns.map((a) => {
-        const opObj = operatorById.get(a.operatorId);
-        const allForOp = opsByOperator.get(a.operatorId) || [];
-        const otherSeqs = allForOp
-          .filter((other) => other.operationId !== a.operationId)
-          .map((other) => `SQ ${other.seq}`);
-        const sharePct = Math.round((a.share ?? 1) * 100);
+      const groupedByOp = new Map();
+      for (const a of mAssigns) {
+        const list = groupedByOp.get(a.operatorId) || [];
+        list.push(a);
+        groupedByOp.set(a.operatorId, list);
+      }
+
+      const operatorBadges = Array.from(groupedByOp.entries()).map(([operatorId, entries]) => {
+        const opObj = operatorById.get(operatorId);
+        const sortedEntries = [...entries].sort(
+          (x, y) =>
+            (opById.get(x.operationId)?.displaySeq ?? 99) -
+            (opById.get(y.operationId)?.displaySeq ?? 99)
+        );
+        const allForOp = opsByOperator.get(operatorId) || [];
+        const otherMachineSeqs = Array.from(
+          new Set(
+            allForOp
+              .filter((other) => other.machineId !== m.id)
+              .map((other) => `SQ ${other.seq}`)
+          )
+        );
+        let shareText = '';
+        let inspectorShareText = '100%';
+        if (sortedEntries.length > 1) {
+          const parts = sortedEntries.map((e) => {
+            const seq = opById.get(e.operationId)?.displaySeq ?? '?';
+            return `SQ${seq}: ${Math.round((e.share ?? 1) * 100)}%`;
+          });
+          shareText = ` (${parts.join(' + ')})`;
+          inspectorShareText = parts.join(' + ');
+        } else {
+          const pct = Math.round((sortedEntries[0].share ?? 1) * 100);
+          shareText = pct < 100 ? ` (${pct}%)` : '';
+          inspectorShareText = `${pct}%`;
+        }
         return {
-          operatorId: a.operatorId,
-          operatorName: opObj ? opObj.name : a.operatorId,
-          sharePct,
-          isCoupled: otherSeqs.length > 0,
-          walkTargetLabel: otherSeqs.join(', '),
-          operationId: a.operationId,
+          operatorId,
+          operatorName: opObj ? opObj.name : operatorId,
+          shareText,
+          inspectorShareText,
+          isCoupled: otherMachineSeqs.length > 0,
+          walkTargetLabel: otherMachineSeqs.join(', '),
         };
       });
 
@@ -292,7 +321,7 @@ export default function ULineLayout({
           <div key={`${b.operatorId}-${idx}`} className="lp-uline-worker">
             <span>
               {b.operatorName}
-              {b.sharePct < 100 ? ` (${b.sharePct}%)` : ''}
+              {b.shareText}
             </span>
             {b.isCoupled && (
               <span className="lp-uline-couple" title={`Coupled with ${b.walkTargetLabel}`}>
@@ -432,7 +461,7 @@ export default function ULineLayout({
                   : inspectedSeat.operatorBadges
                       .map(
                         (b) =>
-                          `${b.operatorName} (${b.sharePct}%${
+                          `${b.operatorName} (${b.inspectorShareText}${
                             b.isCoupled ? `, coupled with ${b.walkTargetLabel}` : ''
                           })`
                       )
