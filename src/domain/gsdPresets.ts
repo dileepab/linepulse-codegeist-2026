@@ -198,22 +198,22 @@ const KTI_MACHINES: Machine[] = [
 ];
 
 const KTI_OPERATORS: Operator[] = [
-  { id: 'kti-op-01', name: 'Bra-Op-01', skills: buildSkills(['MANUAL'], { QC: 0.80, SNLS: 0.78 }) },
-  { id: 'kti-op-02', name: 'Bra-Op-02', skills: buildSkills(['OVERLOCK'], { FLATLOCK: 0.82, ZIGZAG: 0.80, MANUAL: 0.85 }) },
-  { id: 'kti-op-03', name: 'Bra-Op-03', skills: buildSkills(['OVERLOCK'], { FLATLOCK: 0.80, MANUAL: 0.85 }) },
-  { id: 'kti-op-04', name: 'Bra-Op-04', skills: buildSkills(['ZIGZAG', 'MANUAL'], { OVERLOCK: 0.90, SNLS: 0.88, QC: 0.85 }) },
-  { id: 'kti-op-05', name: 'Bra-Op-05', skills: buildSkills(['ZIGZAG'], { OVERLOCK: 0.82, FLATLOCK: 0.78, MANUAL: 0.85 }) },
-  { id: 'kti-op-06', name: 'Bra-Op-06', skills: buildSkills(['SNLS'], { BARTACK: 0.84, ZIGZAG: 0.78, MANUAL: 0.85 }) },
-  { id: 'kti-op-07', name: 'Bra-Op-07', skills: buildSkills(['SNLS'], { BARTACK: 0.85, MANUAL: 0.85 }) },
-  { id: 'kti-op-08', name: 'Bra-Op-08', skills: buildSkills(['ZIGZAG'], { OVERLOCK: 0.82, FLATLOCK: 0.80, MANUAL: 0.85 }) },
-  { id: 'kti-op-09', name: 'Bra-Op-09', skills: buildSkills(['ZIGZAG'], { OVERLOCK: 0.90, FLATLOCK: 0.86, SNLS: 0.85, MANUAL: 0.88 }) },
-  { id: 'kti-op-10', name: 'Bra-Op-10', skills: buildSkills(['OVERLOCK'], { FLATLOCK: 0.82, ZIGZAG: 0.80, MANUAL: 0.85 }) },
-  { id: 'kti-op-11', name: 'Bra-Op-11', skills: buildSkills(['ZIGZAG'], { OVERLOCK: 0.80, MANUAL: 0.85 }) },
-  { id: 'kti-op-12', name: 'Bra-Op-12', skills: buildSkills(['ZIGZAG'], { OVERLOCK: 0.84, FLATLOCK: 0.80, MANUAL: 0.85 }) },
-  { id: 'kti-op-13', name: 'Bra-Op-13', skills: buildSkills(['BARTACK', 'MANUAL'], { SNLS: 0.90, ZIGZAG: 0.88, OVERLOCK: 0.85 }) },
-  { id: 'kti-op-14', name: 'Bra-Op-14', skills: buildSkills(['MANUAL'], { QC: 0.84 }) },
-  { id: 'kti-op-15', name: 'Bra-Op-15', skills: buildSkills(['QC'], { MANUAL: 0.88, SNLS: 0.78 }) },
-  { id: 'kti-op-16', name: 'Bra-Op-16', skills: buildSkills(['MANUAL'], { QC: 0.85 }) },
+  { id: 'kti-op-01', name: 'Dilani (Bra-Op-01)', skills: buildSkills(['MANUAL'], { QC: 0.80, SNLS: 0.78 }) },
+  { id: 'kti-op-02', name: 'Tharushi (Bra-Op-02)', skills: buildSkills(['OVERLOCK'], { FLATLOCK: 0.82, ZIGZAG: 0.80, MANUAL: 0.85 }) },
+  { id: 'kti-op-03', name: 'Ishara (Bra-Op-03)', skills: buildSkills(['OVERLOCK'], { FLATLOCK: 0.80, MANUAL: 0.85 }) },
+  { id: 'kti-op-04', name: 'Pavithra (Bra-Op-04)', skills: buildSkills(['ZIGZAG', 'MANUAL'], { OVERLOCK: 0.90, SNLS: 0.88, QC: 0.85 }) },
+  { id: 'kti-op-05', name: 'Chathuri (Bra-Op-05)', skills: buildSkills(['ZIGZAG'], { OVERLOCK: 0.82, FLATLOCK: 0.78, MANUAL: 0.85 }) },
+  { id: 'kti-op-06', name: 'Madhavi (Bra-Op-06)', skills: buildSkills(['SNLS'], { BARTACK: 0.84, ZIGZAG: 0.78, MANUAL: 0.85 }) },
+  { id: 'kti-op-07', name: 'Lakshika (Bra-Op-07)', skills: buildSkills(['SNLS'], { BARTACK: 0.85, MANUAL: 0.85 }) },
+  { id: 'kti-op-08', name: 'Nadeesha (Bra-Op-08)', skills: buildSkills(['ZIGZAG'], { OVERLOCK: 0.82, FLATLOCK: 0.80, MANUAL: 0.85 }) },
+  { id: 'kti-op-09', name: 'Rashmi (Bra-Op-09)', skills: buildSkills(['ZIGZAG'], { OVERLOCK: 0.90, FLATLOCK: 0.86, SNLS: 0.85, MANUAL: 0.88 }) },
+  { id: 'kti-op-10', name: 'Gayani (Bra-Op-10)', skills: buildSkills(['OVERLOCK'], { FLATLOCK: 0.82, ZIGZAG: 0.80, MANUAL: 0.85 }) },
+  { id: 'kti-op-11', name: 'Upeksha (Bra-Op-11)', skills: buildSkills(['ZIGZAG'], { OVERLOCK: 0.80, MANUAL: 0.85 }) },
+  { id: 'kti-op-12', name: 'Sachini (Bra-Op-12)', skills: buildSkills(['ZIGZAG'], { OVERLOCK: 0.84, FLATLOCK: 0.80, MANUAL: 0.85 }) },
+  { id: 'kti-op-13', name: 'Anusha (Bra-Op-13)', skills: buildSkills(['BARTACK', 'MANUAL'], { SNLS: 0.90, ZIGZAG: 0.88, OVERLOCK: 0.85 }) },
+  { id: 'kti-op-14', name: 'Malki (Bra-Op-14)', skills: buildSkills(['MANUAL'], { QC: 0.84 }) },
+  { id: 'kti-op-15', name: 'Sewwandi (Bra-Op-15)', skills: buildSkills(['QC'], { MANUAL: 0.88, SNLS: 0.78 }) },
+  { id: 'kti-op-16', name: 'Hiruni (Bra-Op-16)', skills: buildSkills(['MANUAL'], { QC: 0.85 }) },
 ];
 
 // 16 operators covering 14 operations across 21 workplaces using parallel + Couple O:P shares
@@ -399,14 +399,14 @@ const SN_MACHINES: Machine[] = [
 ];
 
 const SN_OPERATORS: Operator[] = [
-  { id: 'sn-op-01', name: 'Brief-Op-01', skills: buildSkills(['OVERLOCK'], { FLATLOCK: 0.86, MANUAL: 0.86 }) },
-  { id: 'sn-op-02', name: 'Brief-Op-02', skills: buildSkills(['FLATLOCK'], { OVERLOCK: 0.88, ZIGZAG: 0.85, SNLS: 0.85, MANUAL: 0.88 }) },
-  { id: 'sn-op-03', name: 'Brief-Op-03', skills: buildSkills(['FLATLOCK'], { OVERLOCK: 0.84, ZIGZAG: 0.80, MANUAL: 0.88 }) },
-  { id: 'sn-op-04', name: 'Brief-Op-04', skills: buildSkills(['FLATLOCK'], { OVERLOCK: 0.82, MANUAL: 0.85 }) },
-  { id: 'sn-op-05', name: 'Brief-Op-05', skills: buildSkills(['OVERLOCK', 'MANUAL'], { FLATLOCK: 0.88, QC: 0.88, BARTACK: 0.82 }) },
-  { id: 'sn-op-06', name: 'Brief-Op-06', skills: buildSkills(['BARTACK', 'MANUAL'], { SNLS: 0.86, QC: 0.88, FLATLOCK: 0.84 }) },
-  { id: 'sn-op-07', name: 'Brief-Op-07', skills: buildSkills(['MANUAL'], { QC: 0.95, FLATLOCK: 0.84, OVERLOCK: 0.80 }) },
-  { id: 'sn-op-08', name: 'Brief-Op-08', skills: buildSkills(['QC'], { MANUAL: 0.88, OVERLOCK: 0.78 }) },
+  { id: 'sn-op-01', name: 'Chamari (Brief-Op-01)', skills: buildSkills(['OVERLOCK'], { FLATLOCK: 0.86, MANUAL: 0.86 }) },
+  { id: 'sn-op-02', name: 'Kaveesha (Brief-Op-02)', skills: buildSkills(['FLATLOCK'], { OVERLOCK: 0.88, ZIGZAG: 0.85, SNLS: 0.85, MANUAL: 0.88 }) },
+  { id: 'sn-op-03', name: 'Dinithi (Brief-Op-03)', skills: buildSkills(['FLATLOCK'], { OVERLOCK: 0.84, ZIGZAG: 0.80, MANUAL: 0.88 }) },
+  { id: 'sn-op-04', name: 'Oshadi (Brief-Op-04)', skills: buildSkills(['FLATLOCK'], { OVERLOCK: 0.82, MANUAL: 0.85 }) },
+  { id: 'sn-op-05', name: 'Amaya (Brief-Op-05)', skills: buildSkills(['OVERLOCK', 'MANUAL'], { FLATLOCK: 0.88, QC: 0.88, BARTACK: 0.82 }) },
+  { id: 'sn-op-06', name: 'Hasini (Brief-Op-06)', skills: buildSkills(['BARTACK', 'MANUAL'], { SNLS: 0.86, QC: 0.88, FLATLOCK: 0.84 }) },
+  { id: 'sn-op-07', name: 'Praveena (Brief-Op-07)', skills: buildSkills(['MANUAL'], { QC: 0.95, FLATLOCK: 0.84, OVERLOCK: 0.80 }) },
+  { id: 'sn-op-08', name: 'Imesha (Brief-Op-08)', skills: buildSkills(['QC'], { MANUAL: 0.88, OVERLOCK: 0.78 }) },
 ];
 
 // 8 operators running 11 operations cleanly via Couple O:P!
@@ -633,22 +633,22 @@ const BO_MACHINES: Machine[] = [
 ];
 
 const BO_OPERATORS: Operator[] = [
-  { id: 'bo-op-01', name: 'Body-Op-01', skills: buildSkills(['FLATLOCK'], { OVERLOCK: 0.82, MANUAL: 0.85 }) },
-  { id: 'bo-op-02', name: 'Body-Op-02', skills: buildSkills(['OVERLOCK'], { FLATLOCK: 0.85, ZIGZAG: 0.80, MANUAL: 0.85 }) },
-  { id: 'bo-op-03', name: 'Body-Op-03', skills: buildSkills(['ZIGZAG'], { OVERLOCK: 0.82, FLATLOCK: 0.80, MANUAL: 0.85 }) },
-  { id: 'bo-op-04', name: 'Body-Op-04', skills: buildSkills(['ZIGZAG', 'SNLS'], { FLATLOCK: 0.88, OVERLOCK: 0.86, BARTACK: 0.84 }) },
-  { id: 'bo-op-05', name: 'Body-Op-05', skills: buildSkills(['OVERLOCK'], { FLATLOCK: 0.84, MANUAL: 0.85 }) },
-  { id: 'bo-op-06', name: 'Body-Op-06', skills: buildSkills(['OVERLOCK'], { FLATLOCK: 0.88, ZIGZAG: 0.85, SNLS: 0.82, MANUAL: 0.85 }) },
-  { id: 'bo-op-07', name: 'Body-Op-07', skills: buildSkills(['OVERLOCK'], { FLATLOCK: 0.84, ZIGZAG: 0.80, MANUAL: 0.85 }) },
-  { id: 'bo-op-08', name: 'Body-Op-08', skills: buildSkills(['OVERLOCK'], { FLATLOCK: 0.85, MANUAL: 0.85 }) },
-  { id: 'bo-op-09', name: 'Body-Op-09', skills: buildSkills(['SNLS'], { BARTACK: 0.85, MANUAL: 0.85 }) },
-  { id: 'bo-op-10', name: 'Body-Op-10', skills: buildSkills(['ZIGZAG'], { OVERLOCK: 0.82, FLATLOCK: 0.80, MANUAL: 0.85 }) },
-  { id: 'bo-op-11', name: 'Body-Op-11', skills: buildSkills(['SNLS'], { BARTACK: 0.84, MANUAL: 0.85 }) },
-  { id: 'bo-op-12', name: 'Body-Op-12', skills: buildSkills(['SNLS'], { BARTACK: 0.82, ZIGZAG: 0.78, MANUAL: 0.85 }) },
-  { id: 'bo-op-13', name: 'Body-Op-13', skills: buildSkills(['BARTACK'], { SNLS: 0.86, MANUAL: 0.85 }) },
-  { id: 'bo-op-14', name: 'Body-Op-14', skills: buildSkills(['MANUAL'], { QC: 0.84 }) },
-  { id: 'bo-op-15', name: 'Body-Op-15', skills: buildSkills(['QC'], { MANUAL: 0.88 }) },
-  { id: 'bo-op-16', name: 'Body-Op-16', skills: buildSkills(['QC', 'MANUAL'], { FLATLOCK: 0.78 }) },
+  { id: 'bo-op-01', name: 'Nimali (Body-Op-01)', skills: buildSkills(['FLATLOCK'], { OVERLOCK: 0.82, MANUAL: 0.85 }) },
+  { id: 'bo-op-02', name: 'Sanduni (Body-Op-02)', skills: buildSkills(['OVERLOCK'], { FLATLOCK: 0.85, ZIGZAG: 0.80, MANUAL: 0.85 }) },
+  { id: 'bo-op-03', name: 'Kumari (Body-Op-03)', skills: buildSkills(['ZIGZAG'], { OVERLOCK: 0.82, FLATLOCK: 0.80, MANUAL: 0.85 }) },
+  { id: 'bo-op-04', name: 'Shanika (Body-Op-04)', skills: buildSkills(['ZIGZAG', 'SNLS'], { FLATLOCK: 0.88, OVERLOCK: 0.86, BARTACK: 0.84 }) },
+  { id: 'bo-op-05', name: 'Malsha (Body-Op-05)', skills: buildSkills(['OVERLOCK'], { FLATLOCK: 0.84, MANUAL: 0.85 }) },
+  { id: 'bo-op-06', name: 'Ruwani (Body-Op-06)', skills: buildSkills(['OVERLOCK'], { FLATLOCK: 0.88, ZIGZAG: 0.85, SNLS: 0.82, MANUAL: 0.85 }) },
+  { id: 'bo-op-07', name: 'Thilini (Body-Op-07)', skills: buildSkills(['OVERLOCK'], { FLATLOCK: 0.84, ZIGZAG: 0.80, MANUAL: 0.85 }) },
+  { id: 'bo-op-08', name: 'Buddhika (Body-Op-08)', skills: buildSkills(['OVERLOCK'], { FLATLOCK: 0.85, MANUAL: 0.85 }) },
+  { id: 'bo-op-09', name: 'Menaka (Body-Op-09)', skills: buildSkills(['SNLS'], { BARTACK: 0.85, MANUAL: 0.85 }) },
+  { id: 'bo-op-10', name: 'Subhashini (Body-Op-10)', skills: buildSkills(['ZIGZAG'], { OVERLOCK: 0.82, FLATLOCK: 0.80, MANUAL: 0.85 }) },
+  { id: 'bo-op-11', name: 'Deepika (Body-Op-11)', skills: buildSkills(['SNLS'], { BARTACK: 0.84, MANUAL: 0.85 }) },
+  { id: 'bo-op-12', name: 'Irosha (Body-Op-12)', skills: buildSkills(['SNLS'], { BARTACK: 0.82, ZIGZAG: 0.78, MANUAL: 0.85 }) },
+  { id: 'bo-op-13', name: 'Samanthi (Body-Op-13)', skills: buildSkills(['BARTACK'], { SNLS: 0.86, MANUAL: 0.85 }) },
+  { id: 'bo-op-14', name: 'Wasana (Body-Op-14)', skills: buildSkills(['MANUAL'], { QC: 0.84 }) },
+  { id: 'bo-op-15', name: 'Dilhani (Body-Op-15)', skills: buildSkills(['QC'], { MANUAL: 0.88 }) },
+  { id: 'bo-op-16', name: 'Piumi (Body-Op-16)', skills: buildSkills(['QC', 'MANUAL'], { FLATLOCK: 0.78 }) },
 ];
 
 const BO_ASSIGNMENTS: Assignment[] = [

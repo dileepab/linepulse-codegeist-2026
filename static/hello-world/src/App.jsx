@@ -7,6 +7,7 @@ import GlossaryDialog from './GlossaryDialog';
 import HandoverTab from './HandoverTab';
 import InfoTip from './InfoTip';
 import IssuePanelView from './IssuePanelView';
+import OperatorMatrixTab from './OperatorMatrixTab';
 import ULineLayout from './ULineLayout';
 
 const FEATURED_PRESETS = [
@@ -426,6 +427,15 @@ function App() {
         <button
           type="button"
           role="tab"
+          aria-selected={activeTab === 'skills'}
+          className={`lp-tab ${activeTab === 'skills' ? 'active' : ''}`}
+          onClick={() => setActiveTab('skills')}
+        >
+          Operator Roster &amp; Skill Matrix ({activeLine.operators.length})
+        </button>
+        <button
+          type="button"
+          role="tab"
           aria-selected={activeTab === 'handover'}
           className={`lp-tab ${activeTab === 'handover' ? 'active' : ''}`}
           onClick={() => setActiveTab('handover')}
@@ -441,6 +451,13 @@ function App() {
           onPostHandover={(issueKey) =>
             callAction('postHandoverToJira', { issueKey, lineId: activeLineId, currency })
           }
+        />
+      ) : activeTab === 'skills' ? (
+        <OperatorMatrixTab
+          activeLine={activeLine}
+          shocks={shocks}
+          busy={busy}
+          onUpdateOperator={(payload) => callAction('updateOperatorProfile', payload)}
         />
       ) : (
         <>

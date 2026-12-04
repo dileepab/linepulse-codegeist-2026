@@ -71,7 +71,7 @@ describe('shockParser', () => {
   it('matches operator display names (e.g. Body-Op-01) and custom GSD line names + machine aliases', () => {
     const parsedPreset = parseJiraIssueToShocks(
       {
-        summary: '[ABSENT] Body-Op-01 on line-gsd-body + [BREAKDOWN] bo-M-OL-06 down',
+        summary: '[ABSENT] Body-Op-01 and Sanduni on line-gsd-body + [BREAKDOWN] bo-M-OL-06 down',
       },
       PLANT_PRESET.lines
     );
@@ -79,6 +79,7 @@ describe('shockParser', () => {
     expect(parsedPreset.shocks).toEqual([
       { type: 'MACHINE_DOWN', machineId: 'bo-M-OL-06' },
       { type: 'ABSENT', operatorId: 'bo-op-01' },
+      { type: 'ABSENT', operatorId: 'bo-op-02' },
     ]);
 
     const customLine = buildCustomGsdLine({

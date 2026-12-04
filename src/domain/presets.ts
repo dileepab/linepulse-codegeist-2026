@@ -82,21 +82,21 @@ function makeMachines(prefix: string): Machine[] {
 }
 
 const BASE_OPERATORS: Operator[] = [
-  { id: 'op-01', name: 'Op-01', skills: { SNLS: 0.85, MANUAL: 0.70 } },
-  { id: 'op-02', name: 'Op-02', skills: { SNLS: 0.80, OVERLOCK: 0.70 } },
-  { id: 'op-03', name: 'Op-03', skills: { OVERLOCK: 0.85 } },
-  { id: 'op-04', name: 'Op-04', skills: { OVERLOCK: 0.80 } },
-  { id: 'op-05', name: 'Op-05', skills: { FLATLOCK: 0.85 } },
-  { id: 'op-06', name: 'Op-06', skills: { FLATLOCK: 0.80, SNLS: 0.70 } },
-  { id: 'op-07', name: 'Op-07', skills: { OVERLOCK: 0.85 } },
-  { id: 'op-08', name: 'Op-08', skills: { OVERLOCK: 0.80, FLATLOCK: 0.65 } },
-  { id: 'op-09', name: 'Op-09', skills: { OVERLOCK: 0.90 } },
-  { id: 'op-10', name: 'Op-10', skills: { OVERLOCK: 0.80 } },
-  { id: 'op-11', name: 'Op-11', skills: { FLATLOCK: 0.85 } },
-  { id: 'op-12', name: 'Op-12', skills: { SNLS: 0.85, MANUAL: 0.80 } },
-  { id: 'op-13', name: 'Op-13', skills: { QC: 0.90, MANUAL: 0.80 } },
-  { id: 'op-14', name: 'Op-14', skills: { MANUAL: 0.90 } },
-  { id: 'op-15', name: 'Op-15', skills: { MANUAL: 0.85, OVERLOCK: 0.75, FLATLOCK: 0.65 } },
+  { id: 'op-01', name: 'Kavindi (Op-01)', skills: { SNLS: 0.85, MANUAL: 0.70 } },
+  { id: 'op-02', name: 'Nethmi (Op-02)', skills: { SNLS: 0.80, OVERLOCK: 0.70 } },
+  { id: 'op-03', name: 'Supuni (Op-03)', skills: { OVERLOCK: 0.85 } },
+  { id: 'op-04', name: 'Hansani (Op-04)', skills: { OVERLOCK: 0.80 } },
+  { id: 'op-05', name: 'Devindi (Op-05)', skills: { FLATLOCK: 0.85 } },
+  { id: 'op-06', name: 'Kasuni (Op-06)', skills: { FLATLOCK: 0.80, SNLS: 0.70 } },
+  { id: 'op-07', name: 'Nimesha (Op-07)', skills: { OVERLOCK: 0.85 } },
+  { id: 'op-08', name: 'Bihani (Op-08)', skills: { OVERLOCK: 0.80, FLATLOCK: 0.65 } },
+  { id: 'op-09', name: 'Janani (Op-09)', skills: { OVERLOCK: 0.90 } },
+  { id: 'op-10', name: 'Saduni (Op-10)', skills: { OVERLOCK: 0.80 } },
+  { id: 'op-11', name: 'Achini (Op-11)', skills: { FLATLOCK: 0.85 } },
+  { id: 'op-12', name: 'Dulani (Op-12)', skills: { SNLS: 0.85, MANUAL: 0.80 } },
+  { id: 'op-13', name: 'Harshani (Op-13)', skills: { QC: 0.90, MANUAL: 0.80 } },
+  { id: 'op-14', name: 'Maheshi (Op-14)', skills: { MANUAL: 0.90 } },
+  { id: 'op-15', name: 'Tashmila (Op-15)', skills: { MANUAL: 0.85, OVERLOCK: 0.75, FLATLOCK: 0.65 } },
 ];
 
 const BASE_ASSIGNMENTS: Assignment[] = [

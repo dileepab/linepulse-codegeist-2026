@@ -201,6 +201,22 @@ export async function loadPlantState(
           dirty = true;
           return cloneJson(replacement);
         }
+        // Auto-upgrade legacy code-only operator labels (e.g. "Body-Op-01") to named preset labels while preserving custom edits
+        const presetOpNameById = new Map(replacement.operators.map((o) => [o.id, o.name]));
+        let upgradedNames = false;
+        const nextOperators = (l.operators ?? []).map((op) => {
+          const presetName = presetOpNameById.get(op.id);
+          if (
+            presetName &&
+            op.name !== presetName &&
+            /^(?:[A-Za-z]+-)?Op-\d+$/i.test((op.name ?? '').trim())
+          ) {
+            upgradedNames = true;
+            return { ...op, name: presetName };
+          }
+          return op;
+        });
+
         // Auto-heal any preset line previously saved with unstaffed (0-assignment) operations
         const assignedOps = new Set((l.assignments ?? []).map((a) => a.operationId));
         const hasMissingOp = (l.style?.operations ?? []).some((op) => !assignedOps.has(op.id));
@@ -210,8 +226,13 @@ export async function loadPlantState(
           dirty = true;
           return {
             ...cloneJson(replacement),
+            operators: nextOperators,
             machines: [...cloneJson(replacement.machines), ...cloneJson(extraMachines)],
           };
+        }
+        if (upgradedNames) {
+          dirty = true;
+          return { ...l, operators: nextOperators };
         }
       }
       return l;

@@ -11,6 +11,7 @@ import {
   removeSpareMachineFromLine,
   type CustomOperationInput,
   type Currency,
+  type MachineType,
   type ProductionLine,
   type ProductionOrder,
   type ShockEvent,
@@ -286,6 +287,64 @@ resolver.define<{ lineId?: string; machineId: string }>(
     };
   }
 );
+
+resolver.define<{
+  lineId?: string;
+  operatorId: string;
+  name?: string;
+  skills?: Partial<Record<MachineType, number>>;
+}>('updateOperatorProfile', async ({ payload }) => {
+  const state = await loadPlantState();
+  const targetId = payload.lineId ?? state.activeLineId;
+  const line = state.lines.find((l) => l.id === targetId);
+  if (!line) {
+    throw new Error(`Unknown line "${targetId}"`);
+  }
+  const opIdx = line.operators.findIndex((o) => o.id === payload.operatorId);
+  if (opIdx === -1) {
+    throw new Error(`Unknown operator "${payload.operatorId}"`);
+  }
+  const existingOp = line.operators[opIdx]!;
+  const nextName =
+    typeof payload.name === 'string' && payload.name.trim().length > 0
+      ? payload.name.trim().slice(0, 48)
+      : existingOp.name;
+
+  let nextSkills = { ...existingOp.skills };
+  if (payload.skills && typeof payload.skills === 'object') {
+    const cleaned: Partial<Record<MachineType, number>> = {};
+    const validTypes: MachineType[] = [
+      'SNLS',
+      'DNLS',
+      'OVERLOCK',
+      'FLATLOCK',
+      'ZIGZAG',
+      'BARTACK',
+      'QC',
+      'MANUAL',
+    ];
+    for (const mType of validTypes) {
+      const rawVal = payload.skills[mType];
+      if (typeof rawVal === 'number' && Number.isFinite(rawVal) && rawVal >= 0.6) {
+        cleaned[mType] = Math.min(1.3, Number(rawVal.toFixed(2)));
+      }
+    }
+    nextSkills = cleaned;
+  }
+
+  line.operators[opIdx] = {
+    ...existingOp,
+    name: nextName,
+    skills: nextSkills,
+  };
+
+  await savePlantState(state);
+  const projects = await listJiraProjects();
+  return {
+    ...buildDashboardPayload(state, projects),
+    actionNotice: `Updated operator ${nextName} (${existingOp.id}) & recalculated balance.`,
+  };
+});
 
 resolver.define<{
   lineId?: string;
