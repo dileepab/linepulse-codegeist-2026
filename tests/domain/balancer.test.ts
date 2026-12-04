@@ -52,11 +52,12 @@ describe('balancer', () => {
     const effective = applyShocks(plan.after.line, DEMO_SHOCKS);
     const opById = new Map(plan.after.line.style.operations.map((op) => [op.id, op]));
     const operatorById = new Map(plan.after.line.operators.map((op) => [op.id, op]));
-    const usedMachines = new Set<string>();
+    const usedMachineShares = new Map<string, number>();
 
     for (const a of plan.after.line.assignments) {
-      expect(usedMachines.has(a.machineId)).toBe(false);
-      usedMachines.add(a.machineId);
+      const nextShare = (usedMachineShares.get(a.machineId) ?? 0) + (a.share ?? 1);
+      expect(nextShare).toBeLessThanOrEqual(1.0001);
+      usedMachineShares.set(a.machineId, nextShare);
 
       expect(effective.presentOperatorIds.has(a.operatorId)).toBe(true);
       const op = opById.get(a.operationId)!;
@@ -92,5 +93,44 @@ describe('balancer', () => {
     expect(plan.before.capacity.linePiecesPerHour).toBe(0);
     expect(plan.after.capacity.linePiecesPerHour).toBeGreaterThan(60);
     expect(plan.after.sim.totalOutput).toBeGreaterThan(0);
+  });
+
+  it('generically applies SWAP and multi-operator shared-machine COUPLE on any custom style', () => {
+    const customLine: ProductionLine = {
+      id: 'line-custom-swap-share',
+      name: 'Generic Swap & Shared Machine Test',
+      style: {
+        styleId: 's-generic',
+        name: 'Three Op Style',
+        operations: [
+          { id: 'c-01', name: 'Heavy Flatlock Hem', smvMin: 0.6, machineType: 'FLATLOCK', predecessors: [] },
+          { id: 'c-02', name: 'Light Flatlock Tack', smvMin: 0.35, machineType: 'FLATLOCK', predecessors: ['c-01'] },
+          { id: 'c-03', name: 'Fast Pack', smvMin: 0.2, machineType: 'MANUAL', predecessors: ['c-02'] },
+        ],
+      },
+      operators: [
+        { id: 'u-1', name: 'Slow-FL', skills: { FLATLOCK: 0.75, MANUAL: 0.85 } },
+        { id: 'u-2', name: 'Fast-FL', skills: { FLATLOCK: 1.0, MANUAL: 0.85 } },
+        { id: 'u-3', name: 'Cross-Packer', skills: { MANUAL: 1.0, FLATLOCK: 0.9 } },
+      ],
+      machines: [
+        { id: 'M-FL-1', type: 'FLATLOCK' },
+        { id: 'M-FL-2', type: 'FLATLOCK' },
+        { id: 'M-TB-1', type: 'MANUAL' },
+      ],
+      assignments: [
+        { operatorId: 'u-1', operationId: 'c-01', machineId: 'M-FL-1' }, // 0.75*60/0.6 = 75 pcs/h
+        { operatorId: 'u-2', operationId: 'c-02', machineId: 'M-FL-2' }, // 1.0*60/0.35 = 171.4 pcs/h
+        { operatorId: 'u-3', operationId: 'c-03', machineId: 'M-TB-1' }, // 1.0*60/0.2 = 300 pcs/h
+      ],
+      wipCap: 20,
+      shiftMinutes: 480,
+      dataSource: 'real',
+    };
+
+    const plan = rebalance(customLine, []);
+    expect(plan.moves.some((m) => m.kind === 'SWAP')).toBe(true);
+    expect(plan.after.capacity.linePiecesPerHour).toBeGreaterThanOrEqual(100);
+    expect(plan.after.sim.outputPerHour).toBeGreaterThan(95);
   });
 });

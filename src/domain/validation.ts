@@ -133,7 +133,6 @@ export function validateLine(line: ProductionLine): void {
 
   const operatorShareTotals = new Map<string, number>();
   const operatorOpPairs = new Set<string>();
-  const machineOwner = new Map<string, string>();
   const machineShareTotals = new Map<string, number>();
 
   for (const assignment of line.assignments) {
@@ -167,12 +166,10 @@ export function validateLine(line: ProductionLine): void {
     }
     operatorShareTotals.set(assignment.operatorId, nextOpShare);
 
-    const existingOwner = machineOwner.get(assignment.machineId);
     const nextMachineShare = (machineShareTotals.get(assignment.machineId) ?? 0) + share;
-    if ((existingOwner !== undefined && existingOwner !== assignment.operatorId) || nextMachineShare > 1.0001) {
+    if (nextMachineShare > 1.0001) {
       throw new DomainError(`Machine "${assignment.machineId}" is assigned more than once.`);
     }
-    machineOwner.set(assignment.machineId, assignment.operatorId);
     machineShareTotals.set(assignment.machineId, nextMachineShare);
 
     const operation = opById.get(assignment.operationId)!;
