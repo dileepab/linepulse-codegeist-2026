@@ -696,6 +696,20 @@ body {
   border-radius: 3px;
 }
 
+.lp-uline-batch {
+  display: block;
+  width: 100%;
+  font-size: 9px;
+  font-weight: 600;
+  color: #5e6c84;
+  margin-top: 1px;
+}
+
+.lp-uline-batch.coupled {
+  color: #006644;
+  font-weight: 700;
+}
+
 .lp-uline-spare-lbl {
   font-size: 10px;
   color: var(--muted);
