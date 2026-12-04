@@ -200,10 +200,10 @@ export const GLOSSARY = [
   },
   {
     key: 'moveTypes',
-    term: 'Move Types (REASSIGN, MACHINE_SWAP, COUPLE)',
+    term: 'Move Types (REASSIGN, MACHINE_SWAP, SWAP, COUPLE)',
     category: 'Shocks & Simulation',
     short:
-      'REASSIGN moves an operator between operations; MACHINE_SWAP shifts work onto a spare working machine of the same type; COUPLE pairs two under-utilized steps under one operator.',
+      'REASSIGN moves an operator between operations; MACHINE_SWAP shifts work onto a spare working machine; SWAP exchanges two operators so the faster specialist runs the heavier bottleneck; COUPLE splits time across 2–3 operations or time-slices a partly-idle machine.',
   },
 
   // 5. Export & Payroll Economics

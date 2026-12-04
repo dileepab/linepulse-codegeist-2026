@@ -114,8 +114,7 @@ interface SimStation {
   machineId: string;
   share: number;
   isShared: boolean;
-  sliceStart: number;
-  sliceEnd: number;
+  activeMask: Uint8Array | null;
   validSkill: boolean;
   cycleSec: number;
   state: 'IDLE' | 'BUSY' | 'BLOCKED';
@@ -161,55 +160,102 @@ export function simulateShift(line: ProductionLine, shocks: ShockEvent[] = []): 
     presentByOperator.set(assignment.operatorId, list);
   }
 
+  const presentAssigns = line.assignments.filter((a) => effective.presentOperatorIds.has(a.operatorId));
+  const machineAssignCounts = new Map<string, number>();
+  for (const a of presentAssigns) {
+    machineAssignCounts.set(a.machineId, (machineAssignCounts.get(a.machineId) ?? 0) + 1);
+  }
+
+  const opBusy = new Map<string, Uint8Array>();
+  const machineBusy = new Map<string, Uint8Array>();
+  const opLastCursor = new Map<string, number>();
   const assignedPresentOps = new Set<string>();
-  for (const [operatorId, opAssignments] of presentByOperator.entries()) {
+
+  for (const [operatorId] of presentByOperator.entries()) {
     assignedPresentOps.add(operatorId);
-    const sorted = [...opAssignments].sort(
-      (a, b) => (orderIndex.get(a.operationId) ?? 0) - (orderIndex.get(b.operationId) ?? 0)
+    opBusy.set(operatorId, new Uint8Array(BUNDLE_WINDOW_SEC));
+    opLastCursor.set(operatorId, 0);
+  }
+  for (const m of line.machines) {
+    machineBusy.set(m.id, new Uint8Array(BUNDLE_WINDOW_SEC));
+  }
+
+  // Schedule conflict-free 120-tick slices: allocate multi-assignment shared machines first so
+  // different operators sharing one machine never collide on the same second.
+  const allToSchedule = presentAssigns.map((assignment) => {
+    const opList = presentByOperator.get(assignment.operatorId)!;
+    const isShared =
+      opList.length > 1 ||
+      (assignment.share ?? 1) < 0.9999 ||
+      (machineAssignCounts.get(assignment.machineId) ?? 0) > 1;
+    return { assignment, opListLen: opList.length, isShared };
+  });
+
+  allToSchedule.sort((a, b) => {
+    const mCountA = machineAssignCounts.get(a.assignment.machineId) ?? 1;
+    const mCountB = machineAssignCounts.get(b.assignment.machineId) ?? 1;
+    if (mCountA !== mCountB) return mCountB - mCountA;
+    if (a.assignment.operatorId !== b.assignment.operatorId) {
+      return a.assignment.operatorId < b.assignment.operatorId ? -1 : 1;
+    }
+    return (
+      (orderIndex.get(a.assignment.operationId) ?? 0) -
+      (orderIndex.get(b.assignment.operationId) ?? 0)
     );
-    const totalShare = sorted.reduce((s, a) => s + (a.share ?? 1), 0);
-    const isShared = sorted.length > 1 || (sorted[0]!.share ?? 1) < 0.9999;
-    let cursor = 0;
+  });
 
-    sorted.forEach((assignment, idx) => {
-      const share = assignment.share ?? 1;
-      let sliceStart = 0;
-      let sliceEnd = BUNDLE_WINDOW_SEC;
-      if (isShared) {
-        sliceStart = Math.min(cursor, BUNDLE_WINDOW_SEC - 1);
-        if (idx === sorted.length - 1 && totalShare >= 0.999) {
-          sliceEnd = BUNDLE_WINDOW_SEC;
-        } else {
-          const width = Math.max(1, Math.round(share * BUNDLE_WINDOW_SEC));
-          sliceEnd = Math.min(BUNDLE_WINDOW_SEC, sliceStart + width);
+  for (const item of allToSchedule) {
+    const { assignment, isShared } = item;
+    const operatorId = assignment.operatorId;
+    const share = assignment.share ?? 1;
+    let activeMask: Uint8Array | null = null;
+
+    if (isShared) {
+      activeMask = new Uint8Array(BUNDLE_WINDOW_SEC);
+      const oMask = opBusy.get(operatorId)!;
+      const mMask = machineBusy.get(assignment.machineId)!;
+      const needed = Math.min(
+        BUNDLE_WINDOW_SEC,
+        Math.max(1, Math.round(share * BUNDLE_WINDOW_SEC))
+      );
+      const startAt = opLastCursor.get(operatorId) ?? 0;
+      let allocated = 0;
+      let lastTick = startAt;
+      for (let step = 0; step < BUNDLE_WINDOW_SEC && allocated < needed; step++) {
+        const p = (startAt + step) % BUNDLE_WINDOW_SEC;
+        if (oMask[p] === 0 && mMask[p] === 0) {
+          activeMask[p] = 1;
+          oMask[p] = 1;
+          mMask[p] = 1;
+          allocated += 1;
+          lastTick = (p + 1) % BUNDLE_WINDOW_SEC;
         }
-        cursor = sliceEnd;
       }
+      opLastCursor.set(operatorId, lastTick);
+    }
 
-      const op = opById.get(assignment.operationId)!;
-      const operator = operatorById.get(operatorId)!;
-      const eff = operator.skills[op.machineType] ?? 0;
-      const rework = effective.reworkByOp.get(op.id) ?? 0;
-      const cycleSec = stationCycleSec(op, operator, rework);
+    const op = opById.get(assignment.operationId)!;
+    const operator = operatorById.get(operatorId)!;
+    const eff = operator.skills[op.machineType] ?? 0;
+    const rework = effective.reworkByOp.get(op.id) ?? 0;
+    const cycleSec = stationCycleSec(op, operator, rework);
 
-      stationsByOp.get(op.id)!.push({
-        operatorId,
-        operationId: assignment.operationId,
-        machineId: assignment.machineId,
-        share,
-        isShared,
-        sliceStart,
-        sliceEnd,
-        validSkill: eff >= MIN_SKILL,
-        cycleSec,
-        state: 'IDLE',
-        remaining: 0,
-        workSec: 0,
-        starvedSec: 0,
-        blockedSec: 0,
-        downSec: 0,
-        pieces: 0,
-      });
+    stationsByOp.get(op.id)!.push({
+      operatorId,
+      operationId: assignment.operationId,
+      machineId: assignment.machineId,
+      share,
+      isShared,
+      activeMask,
+      validSkill: eff >= MIN_SKILL,
+      cycleSec,
+      state: 'IDLE',
+      remaining: 0,
+      workSec: 0,
+      starvedSec: 0,
+      blockedSec: 0,
+      downSec: 0,
+      pieces: 0,
     });
   }
 
@@ -249,7 +295,7 @@ export function simulateShift(line: ProductionLine, shocks: ShockEvent[] = []): 
       const op = opById.get(opId)!;
       const stations = stationsByOp.get(opId)!;
       for (const st of stations) {
-        if (st.isShared && (phase < st.sliceStart || phase >= st.sliceEnd)) {
+        if (st.activeMask && st.activeMask[phase] === 0) {
           continue;
         }
         if (isMachineDownAt(effective.downWindows.get(st.machineId), t)) {
