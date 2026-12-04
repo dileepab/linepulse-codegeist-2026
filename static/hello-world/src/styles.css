@@ -985,4 +985,34 @@ dialog.lp-modal::backdrop {
   color: #de350b;
 }
 
+.lp-skill-pill {
+  min-width: 54px;
+  padding: 3px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  border: 1px solid #dfe1e6;
+  background: #f4f5f7;
+  color: #7a869a;
+  font-family: inherit;
+}
+
+.lp-skill-pill.lp-skill-primary {
+  background: #e3fcef;
+  border-color: #57d9a3;
+  color: #006644;
+}
+
+.lp-skill-pill.lp-skill-secondary {
+  background: #deebff;
+  border-color: #4c9aff;
+  color: #0747a6;
+}
+
+.lp-skill-pill:hover:not(:disabled) {
+  border-color: var(--primary);
+}
+
+
 

@@ -357,10 +357,16 @@ export function buildCustomGsdLine(input: CustomGsdStyleInput): ProductionLine {
     return m;
   };
 
+  const CUSTOM_FIRST_NAMES = [
+    'Ashani', 'Bhagya', 'Chethana', 'Dasuni', 'Erandi', 'Fathima', 'Geethika', 'Hashini',
+    'Indeewari', 'Jayani', 'Kalpani', 'Lihini', 'Maneesha', 'Navodya', 'Ovindi', 'Prabodha',
+    'Ridmi', 'Sajani', 'Thilanka', 'Udayangani', 'Vindya', 'Wathsala', 'Yashodha', 'Zara',
+  ];
   const labelShort = displayCode.replace(/[^A-Z0-9]/gi, '').slice(0, 6) || 'Cus';
   groups.forEach((group, idx) => {
     const opId = `${prefix}-op-${String(idx + 1).padStart(2, '0')}`;
-    const opName = `${labelShort}-Op-${String(idx + 1).padStart(2, '0')}`;
+    const firstName = CUSTOM_FIRST_NAMES[idx % CUSTOM_FIRST_NAMES.length]!;
+    const opName = `${firstName} (${labelShort}-Op-${String(idx + 1).padStart(2, '0')})`;
     const skills: Partial<Record<MachineType, number>> = {
       OVERLOCK: 0.84,
       FLATLOCK: 0.84,

@@ -156,13 +156,15 @@ export function parseJiraIssueToShocks(
     const matchedOps = new Set<string>();
     const escapeRx = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     for (const op of targetLine.operators) {
-      const idPat = new RegExp(`\\b${escapeRx(op.id)}\\b`, 'i');
-      const namePat = op.name ? new RegExp(`\\b${escapeRx(op.name)}\\b`, 'i') : null;
-      if (idPat.test(fullText) || (namePat && namePat.test(fullText))) {
-        if (!matchedOps.has(op.id)) {
-          matchedOps.add(op.id);
-          shocks.push({ type: 'ABSENT', operatorId: op.id });
-        }
+      const candidateTokens = [
+        op.id,
+        ...(op.name ? [op.name, ...op.name.split(/[()·,/]+/).map((t) => t.trim())] : []),
+      ].filter((t) => t.length >= 3);
+
+      const hit = candidateTokens.some((tok) => new RegExp(`\\b${escapeRx(tok)}\\b`, 'i').test(fullText));
+      if (hit && !matchedOps.has(op.id)) {
+        matchedOps.add(op.id);
+        shocks.push({ type: 'ABSENT', operatorId: op.id });
       }
     }
   }

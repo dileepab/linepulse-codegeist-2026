@@ -76,4 +76,17 @@ describe('storage relative PO cutoff healing', () => {
     expect(assignedOps.has('bo-13')).toBe(true);
     expect(updatedBody.machines.some((m) => m.id === 'bo-M-OL-09')).toBe(true);
   });
+
+  it('auto-upgrades legacy code-only operator names while preserving custom edited names', async () => {
+    const legacy = createInitialPlantState('GP', '2026-12-04');
+    const bodyLine = legacy.lines.find((l) => l.id === 'line-gsd-body')!;
+    bodyLine.operators[0]!.name = 'Body-Op-01';
+    bodyLine.operators[1]!.name = 'Custom Supervisor Pick';
+    kvsStore.set('linepulse:plant-state:v1', legacy);
+
+    const loaded = await loadPlantState('2026-12-04');
+    const updatedBody = loaded.lines.find((l) => l.id === 'line-gsd-body')!;
+    expect(updatedBody.operators[0]!.name).toBe('Nimali (Body-Op-01)');
+    expect(updatedBody.operators[1]!.name).toBe('Custom Supervisor Pick');
+  });
 });
