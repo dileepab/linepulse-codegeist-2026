@@ -432,7 +432,12 @@ export function rebalance(
             });
 
           const trialCap = computeCapacity(cloneLineWithAssignments(line, nextAssignments), effective);
-          if (trialCap.linePiecesPerHour <= currentMin + 1.0) {
+          const trialBottleneckRate = trialCap.perOperation[bottleneckId]?.piecesPerHour ?? 0;
+          if (currentMin < 1e-9) {
+            if (trialBottleneckRate <= 1.0) {
+              continue;
+            }
+          } else if (trialCap.linePiecesPerHour <= currentMin + 1.0) {
             continue;
           }
           const trialRates = sortedRates(trialCap);

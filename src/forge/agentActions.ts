@@ -189,7 +189,9 @@ export async function commitLineRebalance(
   const econDiff = compareEconomics(beforeEcon, afterEcon);
   const afterRisk = assessPo(state.po, plan.after.sim.outputPerHour, today);
 
-  state.lines[idx] = plan.after.line;
+  if (plan.after.sim.outputPerHour > 0) {
+    state.lines[idx] = plan.after.line;
+  }
   state.activeLineId = line.id;
 
   const noteLine = options.reason ? `Reason: ${options.reason}` : undefined;
