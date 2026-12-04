@@ -1,0 +1,52 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  verify:
+    name: Typecheck, 66 Vitest Specs & Custom UI Build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24 (Forge runtime parity)
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Install Forge backend & test dependencies
+        run: npm ci
+
+      - name: Install Custom UI dependencies
+        run: npm --prefix static/hello-world ci
+
+      - name: TypeScript strict check
+        run: npm run typecheck
+
+      - name: Run deterministic simulator & balancer suite (Vitest)
+        run: npm test
+
+      - name: Build Forge Custom UI bundle
+        run: npm --prefix static/hello-world run build
+
+      - name: Verify Runs on Atlassian zero-egress & SKILL.md rules
+        run: |
+          node -e '
+            const fs = require("fs");
+            const manifest = fs.readFileSync("manifest.yml", "utf8");
+            if (/external:\s*[\s\S]*?fetch:/m.test(manifest)) {
+              throw new Error("External egress detected in manifest.yml");
+            }
+            const skill = fs.readFileSync("skills/line-balancing/SKILL.md", "utf8");
+            if (!/^---\n[\s\S]*?name:\s*line-balancing\b/m.test(skill)) {
+              throw new Error("SKILL.md name frontmatter mismatch");
+            }
+            console.log("Runs on Atlassian (zero egress) & rovo:skill verified.");
+          '

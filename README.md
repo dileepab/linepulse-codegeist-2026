@@ -1,11 +1,19 @@
 # LinePulse — Apparel Execution Twin for Atlassian Jira & Rovo
 
-**Codegeist 2026** submission built on **Atlassian Forge** (**100% Runs on Atlassian**).
+[![CI — 66 Vitest Specs & UI Build](https://github.com/dileepab/linepulse-codegeist-2026/actions/workflows/ci.yml/badge.svg)](https://github.com/dileepab/linepulse-codegeist-2026/actions/workflows/ci.yml)
+![Atlassian Forge](https://img.shields.io/badge/Atlassian_Forge-nodejs24.x-0052CC?logo=atlassian&logoColor=white)
+![Runs on Atlassian](https://img.shields.io/badge/Runs_on_Atlassian-100%25_Zero_Egress-00875A)
+![Tests](https://img.shields.io/badge/Vitest-66_Passing-36B37E)
+![Category](https://img.shields.io/badge/Codegeist_2026-Specialized_Industries-2684FF)
 
-- **Primary Category:** Apps for Specialized Industries (Apparel & Garment Manufacturing)
-- **Bonus Targets:** Best Agents (`rovo:agent`) + Best MCP (`rovo:mcp`)
+![LinePulse — Apparel Execution Twin Overview](docs/linepulse-hero.svg)
 
-LinePulse turns reactive garment factory floor disruptions (machine breakdowns, operator absences, bottlenecks) logged in Jira into a **deterministic discrete-event Sewing Line Digital Twin**, helping industrial engineers and line supervisors rebalance stations in seconds, track export Purchase Order (PO) vessel cutoff risk, and share fair shift handover pay & bonus ledgers in **USD** and **LKR**.
+**Codegeist 2026** submission built natively on **Atlassian Forge** (**100% Runs on Atlassian** — zero external servers, zero external egress).
+
+- **Primary Category:** Apps for Specialized Industries *(Apparel & Garment Manufacturing)*
+- **Bonus Targets:** Best Agents (`rovo:agent` + `action` + `rovo:skill`) + Best app with Atlassian MCP (`rovo:mcp`)
+
+**LinePulse** turns reactive garment factory floor disruptions (machine breakdowns, operator absences, bottlenecks) logged in Jira into a **deterministic discrete-time Sewing Line Digital Twin**, helping industrial engineers and line supervisors rebalance U-shaped sewing lines in seconds, protect export Purchase Order (PO) vessel cutoff SLAs, and publish transparent shift handover pay & bonus ledgers in **USD** and **LKR**.
 
 ---
 
@@ -13,46 +21,92 @@ LinePulse turns reactive garment factory floor disruptions (machine breakdowns, 
 
 Judges can install the deployed `production` version (`Runs on Atlassian` eligible, zero external egress, Jira-only permissions) onto any Jira Cloud site using this public installation link:
 
-[Install LinePulse on Jira Cloud](https://developer.atlassian.com/console/install/6df7ad47-95f4-4a9a-9f80-a39d8250e9c2?signature=AYABeNX2%2FZB%2FTuwzB9S4IVrOJswAAAADAAdhd3Mta21zAEthcm46YXdzOmttczp1cy13ZXN0LTI6NzA5NTg3ODM1MjQzOmtleS83MDVlZDY3MC1mNTdjLTQxYjUtOWY5Yi1lM2YyZGNjMTQ2ZTcAuAECAQB4CxqLTo9l4lqXuFjNim1xJM%2Bp%2F3TVP9xHS2BrU5DRRucBxLjCBWGB2ykUWizNSNTieQAAAH4wfAYJKoZIhvcNAQcGoG8wbQIBADBoBgkqhkiG9w0BBwEwHgYJYIZIAWUDBAEuMBEEDPqh17N8pVVKuIWQfwIBEIA7cxEUxBx5vlozOONrNysc4rPyxs%2BL9YMOfyg5TZQQnYjy6JiEL9%2BNGkToXwThanochqyS6PRmqfvTVzsAB2F3cy1rbXMAS2Fybjphd3M6a21zOmV1LXdlc3QtMTo3MDk1ODc4MzUyNDM6a2V5LzQ2MzBjZTZiLTAwYzMtNGRlMi04NzdiLTYyN2UyMDYwZTVjYwC4AQICAHi9bVMAkme4qVQX1fQHo6ePw3H40A7cGfz7yrmSfBWMXgHQDnGKU8pfwDude%2FNo8a1%2FAAAAfjB8BgkqhkiG9w0BBwagbzBtAgEAMGgGCSqGSIb3DQEHATAeBglghkgBZQMEAS4wEQQMf5TAfSPU4gVIuTc8AgEQgDt8O3XdpMXJIGLn%2BN5xnGx3Ba1ZjbBhX4cRj5XGFZOU2IlJ%2BCR24Nyjmf2vE9y0YSk%2B4n4g06UhzygILwAHYXdzLWttcwBLYXJuOmF3czprbXM6dXMtZWFzdC0xOjcwOTU4NzgzNTI0MzprZXkvNmMxMjBiYTAtNGNkNS00OTg1LWI4MmUtNDBhMDQ5NTJjYzU3ALgBAgIAeDYASx0XCjkny4iLV6vz%2BKtEGSGT6kdt0QRpkn6D%2FlVEAUDEf%2B6ckd0sO%2F87TB9Xv84AAAB%2BMHwGCSqGSIb3DQEHBqBvMG0CAQAwaAYJKoZIhvcNAQcBMB4GCWCGSAFlAwQBLjARBAzr4Zb0Jp0d7gdQHZUCARCAO5T6mZk0WhzIum06heY8CvFuALBREC1Olra9GmwyS2wKnDQinmTKKnI13zP6STLYZ%2BD%2FjBTi4LzDJgLqAgAAAAAMAAAQAAAAAAAAAAAAAAAAAFYXm3PiNwu2kFUoruBjJu3%2F%2F%2F%2F%2FAAAAAQAAAAAAAAAAAAAAAQAAADJZI0WdmSIOCaDQTmuzmkdq64fipJn8EaawwSsngXbHbiDI8hWuoH%2FSPzckEweXNqOegGmd6DCGB2hNUjHdODHNxJo%3D&product=jira)
+[**Install LinePulse on Jira Cloud →**](https://developer.atlassian.com/console/install/6df7ad47-95f4-4a9a-9f80-a39d8250e9c2?signature=AYABeNX2%2FZB%2FTuwzB9S4IVrOJswAAAADAAdhd3Mta21zAEthcm46YXdzOmttczp1cy13ZXN0LTI6NzA5NTg3ODM1MjQzOmtleS83MDVlZDY3MC1mNTdjLTQxYjUtOWY5Yi1lM2YyZGNjMTQ2ZTcAuAECAQB4CxqLTo9l4lqXuFjNim1xJM%2Bp%2F3TVP9xHS2BrU5DRRucBxLjCBWGB2ykUWizNSNTieQAAAH4wfAYJKoZIhvcNAQcGoG8wbQIBADBoBgkqhkiG9w0BBwEwHgYJYIZIAWUDBAEuMBEEDPqh17N8pVVKuIWQfwIBEIA7cxEUxBx5vlozOONrNysc4rPyxs%2BL9YMOfyg5TZQQnYjy6JiEL9%2BNGkToXwThanochqyS6PRmqfvTVzsAB2F3cy1rbXMAS2Fybjphd3M6a21zOmV1LXdlc3QtMTo3MDk1ODc4MzUyNDM6a2V5LzQ2MzBjZTZiLTAwYzMtNGRlMi04NzdiLTYyN2UyMDYwZTVjYwC4AQICAHi9bVMAkme4qVQX1fQHo6ePw3H40A7cGfz7yrmSfBWMXgHQDnGKU8pfwDude%2FNo8a1%2FAAAAfjB8BgkqhkiG9w0BBwagbzBtAgEAMGgGCSqGSIb3DQEHATAeBglghkgBZQMEAS4wEQQMf5TAfSPU4gVIuTc8AgEQgDt8O3XdpMXJIGLn%2BN5xnGx3Ba1ZjbBhX4cRj5XGFZOU2IlJ%2BCR24Nyjmf2vE9y0YSk%2B4n4g06UhzygILwAHYXdzLWttcwBLYXJuOmF3czprbXM6dXMtZWFzdC0xOjcwOTU4NzgzNTI0MzprZXkvNmMxMjBiYTAtNGNkNS00OTg1LWI4MmUtNDBhMDQ5NTJjYzU3ALgBAgIAeDYASx0XCjkny4iLV6vz%2BKtEGSGT6kdt0QRpkn6D%2FlVEAUDEf%2B6ckd0sO%2F87TB9Xv84AAAB%2BMHwGCSqGSIb3DQEHBqBvMG0CAQAwaAYJKoZIhvcNAQcBMB4GCWCGSAFlAwQBLjARBAzr4Zb0Jp0d7gdQHZUCARCAO5T6mZk0WhzIum06heY8CvFuALBREC1Olra9GmwyS2wKnDQinmTKKnI13zP6STLYZ%2BD%2FjBTi4LzDJgLqAgAAAAAMAAAQAAAAAAAAAAAAAAAAAFYXm3PiNwu2kFUoruBjJu3%2F%2F%2F%2F%2FAAAAAQAAAAAAAAAAAAAAAQAAADJZI0WdmSIOCaDQTmuzmkdq64fipJn8EaawwSsngXbHbiDI8hWuoH%2FSPzckEweXNqOegGmd6DCGB2hNUjHdODHNxJo%3D&product=jira)
 
-> **Scopes requested:** `read:jira-work`, `write:jira-work`, `storage:app` (Confluence scopes are intentionally omitted so Jira-only sites install without blocked consent).
+> **Minimal Scopes Requested:** `read:jira-work`, `write:jira-work`, `storage:app` *(Confluence scopes are intentionally omitted so Jira-only sites install cleanly without blocked consent).*
+
+---
+
+## Verified Simulation & Line-Balancing Benchmarks
+
+Every number below is deterministically reproduced by `npm test` (`src/domain/simulator.ts` + `src/domain/balancer.ts`) under simultaneous machine breakdowns and operator absences—using identical `SMV`, identical operator skill matrices, and identical physical machine pools:
+
+| Garment Line / Preset | Staffing & Ops | Raw Shock | Naive Machine Swap | **LinePulse Rebalance** | Avg Wait | Vessel Cutoff Status |
+| :--- | :--- | :---: | :---: | :---: | :---: | :--- |
+| **`Line A`** — Crew-neck Basic Tee *(Demo)* | `15` Ops · `12` SQ (`3.75` SMV) | `0.0 pcs/h` | `59.4 pcs/h` *(LATE)* | **`99.0 pcs/h` (`+67%`)** | `17.4%` | **Rescued → `ON_TRACK`** |
+| **`GSD-BRA-01`** — Classic Cup Bra *(Real GSD)* | `16` Mo · `14` SQ (`6.936` SMV) | `0.0 pcs/h` | `0.0 pcs/h` | **`103.3 pcs/h`** *(> `97` 80% target)* | `8.0%` | **Beats 80% GSD Target** |
+| **`GSD-BRIEF-01`** — Seamless Brief *(Real GSD)* | **`8` Mo → `11` SQ** (`3.002` SMV) | `0.0 pcs/h` | `0.0 pcs/h` | **`118.9 pcs/h`** *(> `112` 80% target)* | `6.4%` | **Sub-Unity `Couple O:P`** |
+| **`GSD-BODY-01`** — Bodysuit Bra *(Real GSD)* | `16` Mo · `16` SQ (`8.691` SMV) | `0.0 pcs/h` | `0.0 pcs/h` | **`88.6 pcs/h`** *(> `83` 80% target)* | `10.7%` | **Beats 80% GSD Target** |
+
+**4-Mode Industrial Engineering Optimizer (`src/domain/balancer.ts`):**
+1. **`MACHINE_SWAP`** — Activates standby spare machines (`Standby / Spare Machine Pool`) when active floor machines go down.
+2. **`REASSIGN`** — Moves surplus multi-skilled operators (`>= 65%` machine-class proficiency) onto unstaffed or bottleneck stations.
+3. **`SWAP` (Station Exchange)** — Exchanges slower operators on heavy bottlenecks with 100%-efficiency operators on lighter upstream/downstream tasks.
+4. **`COUPLE` (`Couple O:P` + Shared-Machine Time-Slicing)** — Splits operator capacity down to `10%–15%` increments across conflict-free 120-tick `Uint8Array` machine windows, displaying actionable **10-minute bundle switch piece counts** (`Sew ~16 pcs → switch`) directly on each U-line seat card.
 
 ---
 
 ## 60-Second Judge Test Path
 
-1. **Open LinePulse in Jira:** From the left Jira sidebar under **Apps** (or from a Jira project sidebar), click **LinePulse**. Any garment/GSD term (such as `Mo`, `W/P`, `SMV`, or `Couple O:P`) has an inline **`ⓘ`** tooltip, and clicking **`ⓘ What does this mean?`** in the header opens a plain-English glossary.
-2. **Switch Between Real Anonymized GSD Lines & Demo Line:** Use the **Quick Style Presets** bar at the top to explore three **anonymized real Sri Lankan export intimate-apparel GSD operation breakdowns** (`GSD-BRA-01` Classic Cup Bra — `14` Ops / `16` Mo / `21` W/P; `GSD-BRIEF-01` Seamless Brief — **`8` Operators running `11` Operations via `Couple O:P` job-sharing**; `GSD-BODY-01` Bodysuit Bra — `16` Ops / `16` Mo / `21` W/P) alongside `Line A — Crew-neck Tee`, or click **Seed Jira Demo** on any selected project (`GP — Garment Production`) to create live Export PO + Floor Disruption Jira tickets with a rolling 3-working-day vessel cutoff.
-3. **Compare Raw Shock vs. Naive Swap vs. LinePulse (`Couple O:P` + U-Shaped Floor Layout):** View KPI recovery (**Line Output `0.0 → 59.4 → 99.0 pcs/h` (`+67% vs naive machine swap`)** on `Line A`, or click **Test Sample Disruption** on `GSD-BRIEF-01` Brief to watch `Couple O:P` rescue a line even when attendance drops below operation count!). Inspect the **GSD Balancing Details & `TARGET. Pcs` (`120% / 100% / 80% / 70%`)** cards, toggle **U-Shaped Machine Layout (GSD)** vs. **Operation Flow Graph (DAG)**, and switch **Baseline** / **Naive Swap** / **Rebalanced** to inspect physical machine seats and **`↔ SQ #` coupled operator walking paths**. Click **Apply Rebalance** to persist the layout to Forge KVS and comment on Jira.
-4. **Judge Custom Path (`STEP 1 & STEP 2` — No Restart Needed):** Edit `Order Qty`, `Vessel Cutoff Date`, or any station's `SMV (min)` value, toggle custom **Absent Operators** (even fewer operators than operations!) or **Machine Breakdowns**, and click **Run Custom Simulation** (or **Reset** anytime).
-5. **Shift Handover & Fair Bonus Sheet:** Open the **Shift Handover & Fair Bonus Sheet** tab to inspect per-operator `BASE PAY`, `ATTENDANCE BONUS`, and `TEAM INCENTIVE` in **USD** and **LKR**, then click **Post Shift Handover to Jira PO** to publish the formatted handover sheet onto the active Jira PO issue.
-6. **In-Issue Context (`jira:issuePanel`) & Done Lifecycle Recovery:** Open the floor disruption issue, click the **View app actions** icon (`LinePulse Floor Twin`) to launch **LinePulse Issue Twin** inline inside Jira, and test **Analyze & Post Plan**, **Apply Rebalance**, or **Post Handover Sheet**. Transition the disruption issue's status to **Done** to watch LinePulse automatically clear that ticket's floor shocks and post a `[LinePulse Line Recovered]` comment onto both Jira issues.
+1. **Open LinePulse in Jira:** From the left Jira sidebar under **Apps** (or from any Jira project sidebar), click **LinePulse**. Every garment/GSD term (`Mo`, `W/P`, `SMV`, `Couple O:P`) includes an inline **`ⓘ`** toggletip, and clicking **`ⓘ What does this mean?`** in the header opens a plain-English glossary.
+2. **Switch Between Real Anonymized GSD Lines & Seed Jira Issues:** Use the **Quick Style Presets** bar to explore three **anonymized real Sri Lankan export intimate-apparel GSD breakdowns** (`GSD-BRA-01`, `GSD-BRIEF-01` where **`8` operators run `11` operations**, and `GSD-BODY-01`) alongside `Line A`, or select any Jira project and click **Seed Jira Demo** to create live Export PO + Floor Disruption tickets with a rolling 3-working-day vessel cutoff.
+3. **Inspect U-Shaped Floor Layout & `Couple O:P` Bundle Rules:** Compare **Baseline** / **Naive Swap** / **Rebalanced** on the single-row **U-Shaped Machine Layout (GSD)** or **Operation Flow Graph (DAG)**. Inspect physical machine seats, **`Sew ~X pcs → switch` 10-minute bundle instructions**, **`↔ SQ #` walking paths**, and the **Standby / Spare Machine Pool**, then click **Apply Rebalance** to persist to Forge KVS and comment on Jira.
+4. **Non-Hardcoded Custom Path (`+ Custom GSD Style` & `Operator Roster & Skill Matrix`):**
+   - Click **`+ Custom GSD Style`** to build a custom garment line or paste any CSV/Excel SMV breakdown and configure standby machines.
+   - Open the **Operator Roster & Skill Matrix** tab to rename operators or cycle machine-class skills (`— → 85% → 100%`) with instant Forge KVS sync.
+   - Or tweak `Order Qty`, `Vessel Cutoff Date`, station `SMV`, absent operators, and machine breakdowns in Steps 1–2 and click **Run Custom Simulation**.
+5. **Shift Handover & Fair Bonus Sheet (`USD` / `LKR`):** Open the **Shift Handover & Fair Bonus Sheet** tab to verify per-operator `BASE PAY`, `ATTENDANCE BONUS`, and `TEAM INCENTIVE`, then click **Post Shift Handover to Jira PO**.
+6. **In-Issue Context (`jira:issuePanel`) & Automatic `Done` Recovery:** Open the Floor Disruption issue in Jira, launch **LinePulse Floor Twin** from issue app actions for inline rebalancing, then transition the issue status to **Done** to watch LinePulse automatically clear that ticket's floor shocks and post `[LinePulse Line Recovered]`.
 7. **Rovo Chat (`rovo:agent` + `rovo:mcp` + `rovo:skill`):** Open **Rovo Chat**, select the **LinePulse** agent, and prompt:
    - `"Simulate M-OL-02 down and op-09 absent on Line A"`
    - `"Will PO-2041 make Friday's vessel cutoff?"`
 
 ---
 
-## Architecture & Runs on Atlassian Compliance
+## System Architecture (`100% Runs on Atlassian`)
 
-- **Zero External Egress:** Simulation physics, multi-skill line balancing vs. naive machine-swap benchmarking, relative PO cutoff risk calculations (auto-healing stale non-custom cutoff dates across future judging windows), shift economics, and Forge KVS storage run entirely inside **Atlassian Forge** (`100% Runs on Atlassian`).
-- **Autonomous Jira Triggers, Lifecycle Recovery + Loop Guard:** `src/forge/eventTriggers.ts` listens for Jira issue created, updated, and assigned events (`ignoreSelf: true`), tracks per-issue shocks separately from manual UI shocks (`issueShocksByLine` + `manualShocksByLine`), clears closed (`Done`) ticket shocks automatically, and enforces a 2-minute `(issueKey, shockSignature)` cooldown guard in `src/forge/storage.ts` (`COMMENT_COOLDOWN_MS = 120000`) to avoid duplicate bot comments.
+```mermaid
+flowchart LR
+  subgraph Jira["Atlassian Jira & Rovo Surfaces"]
+    T["Autonomous Issue Triggers\ncreated · updated · assigned"]
+    IP["Inline Issue Panel\nLinePulse Floor Twin"]
+    CC["Command Center UI\nU-Line · DAG · Skill Matrix"]
+    RC["Rovo Agent & MCP\nlinepulse-agent · linepulse-mcp"]
+  end
+
+  subgraph Forge["Atlassian Forge Serverless Runtime (nodejs24.x · Zero Egress)"]
+    SP["Shock Parser & Loop Guard\nshockParser.ts · 2-min Cooldown"]
+    ACT["5 Shared Rovo / MCP Actions\nagentActions.ts + SKILL.md"]
+    SIM["Discrete-Time DAG Simulator\nsimulator.ts (120-tick slots)"]
+    BAL["4-Mode GSD Line Optimizer\nbalancer.ts (Couple O:P)"]
+    ECO["PO Risk & USD/LKR Ledger\npoRisk.ts · economics.ts"]
+    KVS[("Forge KVS Storage\n@forge/kvs")]
+  end
+
+  T --> SP --> SIM
+  IP --> SIM
+  CC --> SIM
+  RC --> ACT --> SIM
+  SIM <--> BAL
+  BAL --> ECO
+  ECO <--> KVS
+  ECO -->|"ADF Risk & Recovery Comments"| Jira
+```
+
+- **Zero External Egress:** Simulation physics, multi-skill line balancing, relative PO cutoff risk math (auto-healing stale non-custom cutoff dates across future judging windows), shift economics, and Forge KVS persistence execute 100% inside **Atlassian Forge**.
+- **Autonomous Jira Triggers, Lifecycle Recovery & Loop Guard:** `src/forge/eventTriggers.ts` listens for Jira issue created, updated, and assigned events (`ignoreSelf: true`), tracks per-issue shocks separately from manual UI shocks (`issueShocksByLine` + `manualShocksByLine`), clears closed (`Done`) ticket shocks automatically, and enforces a 2-minute `(issueKey, shockSignature)` cooldown guard in `src/forge/storage.ts`.
 - **Rovo Agent, Actions, MCP & Skill Integration:**
-  - `manifest.yml` declares `rovo:agent` (`linepulse-agent`: `LinePulse`), `rovo:mcp` (`linepulse-mcp`: `LinePulse Apparel MCP`), `rovo:skill` (`skills/line-balancing/SKILL.md`), `jira:issuePanel` (`linepulse-issue-panel`), `jira:globalPage`, `jira:projectPage`, and `global:fullPage`.
-  - Five shared Forge `action` handlers in `src/forge/agentActions.ts` back both Rovo Chat agent invocations and MCP clients.
-  - **Jira UI Assignee Dropdown Note:** Pure Forge app accounts (`accountType: "app"`) appear in Jira's `/rest/api/3/user/assignable/search` API, while Jira's standard UI Assignee dropdown filters out app-type accounts (`rovo:agentConnector` requires an external remote HTTP A2A endpoint, which would violate zero-egress *Runs on Atlassian*). Accordingly, LinePulse supports floor issue automation via Jira issue event triggers (`avi:jira:assigned:issue` / created / updated), inline `jira:issuePanel` (`LinePulse Floor Twin`), Rovo Chat (`LinePulse` agent), and MCP (`LinePulse Apparel MCP`).
-- **Key Source Files:**
-  - `manifest.yml` — Forge modules, event triggers, Rovo agent/MCP/skill definitions, and permissions
-  - `src/index.ts` — Custom UI resolver handlers (`getDashboard`, custom simulation, rebalance commit, Jira sync/seed, issue panel & shift handover resolvers)
-  - `src/forge/agentActions.ts` — Shared Rovo Action & MCP tool handlers and Jira comment formatters
-  - `src/forge/eventTriggers.ts` — Autonomous Jira event ingestion and simulation comment triggers
-  - `src/forge/jiraContext.ts` — Jira REST helpers (`getJiraIssue` fallback + ADF comment builders)
-  - `src/forge/storage.ts` — `@forge/kvs` state persistence & 2-minute cooldown tracking
-  - `src/forge/demoSeeder.ts` — Idempotent `GP-1` / `GP-2` (and multi-project) Jira demo seeder
-  - `src/domain/gsdPresets.ts` — Anonymized real Sri Lankan GSD intimate-apparel operation breakdowns, machine pools & `Couple O:P` layouts
-  - `skills/line-balancing/SKILL.md` — Domain skill guidance for GSD apparel operations, `Couple O:P` job-sharing & balancing constraints
-  - `static/hello-world/src/` — React Custom UI (`App.jsx`, `ULineLayout.jsx`, `DagFlowGraph.jsx`, `HandoverTab.jsx`, `IssuePanelView.jsx`)
-  - `assets/linepulse-icon.svg` — Bundled SVG icon asset for Jira Issue Panel
+  - `manifest.yml` declares `rovo:agent` (`linepulse-agent`), `rovo:mcp` (`linepulse-mcp`), `rovo:skill` (`skills/line-balancing/SKILL.md`), `jira:issuePanel` (`linepulse-issue-panel`), `jira:globalPage`, `jira:projectPage`, and `global:fullPage`.
+  - Five shared Forge `action` handlers in `src/forge/agentActions.ts` power both Rovo Chat and external MCP clients.
+  - **Jira UI Assignee Dropdown Note:** Pure Forge app accounts (`accountType: "app"`) appear in Jira's `/rest/api/3/user/assignable/search` API, while Jira's standard UI Assignee dropdown filters out app-type accounts (`rovo:agentConnector` requires an external remote HTTP A2A endpoint, which would break zero-egress *Runs on Atlassian*). LinePulse preserves full *Runs on Atlassian* compliance via Jira issue event triggers (`avi:jira:assigned:issue` / created / updated), inline `jira:issuePanel`, Rovo Chat, and MCP.
+
+### Repository Structure
+- `manifest.yml` — Forge modules, event triggers, Rovo agent/MCP/skill definitions, and minimal Jira permissions
+- `src/domain/` — Pure TypeScript industrial-engineering engine (`simulator.ts`, `balancer.ts`, `capacity.ts`, `gsdPresets.ts`, `customStyle.ts`, `poRisk.ts`, `economics.ts`, `validation.ts`)
+- `src/forge/` — Atlassian integration layer (`agentActions.ts`, `eventTriggers.ts`, `jiraContext.ts`, `storage.ts`, `shockParser.ts`, `demoSeeder.ts`)
+- `skills/line-balancing/SKILL.md` — Domain skill specification for GSD apparel operations, `Couple O:P` job-sharing & balancing constraints
+- `static/hello-world/src/` — React Custom UI (`App.jsx`, `ULineLayout.jsx`, `OperatorMatrixTab.jsx`, `CustomStyleDialog.jsx`, `DagFlowGraph.jsx`, `HandoverTab.jsx`, `IssuePanelView.jsx`, `GlossaryDialog.jsx`)
+- `tests/` — **66 Vitest specs across 11 suites** verifying DAG simulation, sub-unity `Couple O:P` rescue, shared-machine time-slicing, custom GSD parsing, shock parsing, and Rovo actions
 
 ---
 
@@ -68,7 +122,7 @@ LinePulse ships with **three anonymized real Sri Lankan export intimate-apparel 
 # Build Custom UI static bundle
 npm --prefix static/hello-world run build
 
-# Run automated test suite (Vitest)
+# Run automated test suite (66 Vitest specs)
 npm test
 
 # Type-check TypeScript sources
@@ -77,6 +131,6 @@ npm run typecheck
 # Validate Forge manifest and Runs on Atlassian compliance
 forge lint
 
-# Deploy (using Node 24)
-forge deploy --approve MAJOR_VERSION_RULE --non-interactive
+# Deploy to Forge production (Node 24)
+forge deploy -e production --non-interactive
 ```

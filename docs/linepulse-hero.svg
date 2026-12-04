@@ -1,0 +1,178 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 540" width="1200" height="540" role="img" aria-label="LinePulse Apparel Execution Twin on Atlassian Forge">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#091E42"/>
+      <stop offset="55%" stop-color="#0B2552"/>
+      <stop offset="100%" stop-color="#0747A6"/>
+    </linearGradient>
+    <linearGradient id="greenBar" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#00875A"/>
+      <stop offset="100%" stop-color="#36B37E"/>
+    </linearGradient>
+    <linearGradient id="amberBar" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#FF8B00"/>
+      <stop offset="100%" stop-color="#FFAB00"/>
+    </linearGradient>
+    <filter id="cardShadow" x="-4%" y="-4%" width="108%" height="110%">
+      <feDropShadow dx="0" dy="6" stdDeviation="8" flood-color="#041026" flood-opacity="0.35"/>
+    </filter>
+  </defs>
+
+  <!-- Outer Frame -->
+  <rect width="1200" height="540" rx="18" fill="url(#bgGrad)"/>
+  <rect x="16" y="16" width="1168" height="508" rx="14" fill="none" stroke="#2684FF" stroke-opacity="0.28" stroke-width="1.5"/>
+
+  <!-- Top Header Strip -->
+  <rect x="36" y="30" width="46" height="46" rx="10" fill="#0052CC" stroke="#4C9AFF" stroke-width="1.5"/>
+  <path d="M48 55 L55 43 L62 61 L69 47 L75 55" fill="none" stroke="#36B37E" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="96" y="51" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="24" font-weight="800" fill="#FFFFFF">LinePulse — Apparel Execution Twin</text>
+  <text x="96" y="72" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="13" font-weight="500" fill="#B3D4FF">Deterministic GSD Sewing-Line Simulator, U-Line Couple O:P Optimizer &amp; Shift Economics on Atlassian Forge</text>
+
+  <!-- Top Right Pills -->
+  <rect x="782" y="35" width="194" height="28" rx="14" fill="#06392A" stroke="#36B37E" stroke-width="1.2"/>
+  <text x="879" y="53" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11.5" font-weight="700" fill="#79F2C0">100% RUNS ON ATLASSIAN</text>
+
+  <rect x="986" y="35" width="178" height="28" rx="14" fill="#172B4D" stroke="#4C9AFF" stroke-width="1.2"/>
+  <text x="1075" y="53" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11.5" font-weight="700" fill="#B3D4FF">66 VITEST SPECS · NODE 24</text>
+
+  <!-- COLUMN 1: JIRA FLOOR DISRUPTION -->
+  <g filter="url(#cardShadow)">
+    <rect x="36" y="96" width="332" height="368" rx="12" fill="#0F294D" stroke="#2684FF" stroke-opacity="0.35" stroke-width="1.2"/>
+  </g>
+  <rect x="52" y="114" width="136" height="22" rx="6" fill="#DE350B" fill-opacity="0.22" stroke="#FF5630" stroke-width="1"/>
+  <text x="120" y="129" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10.5" font-weight="700" fill="#FF8F73">1 · JIRA FLOOR SHOCK</text>
+  <text x="52" y="160" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="16" font-weight="700" fill="#FFFFFF">Autonomous Event Trigger</text>
+  <text x="52" y="179" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="12" fill="#97A0AF">Jira Breakdown &amp; Absenteeism Tickets</text>
+
+  <!-- Ticket Card 1 -->
+  <rect x="52" y="196" width="300" height="74" rx="8" fill="#172B4D" stroke="#FF5630" stroke-opacity="0.65" stroke-width="1.2"/>
+  <text x="66" y="216" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="700" fill="#FF8F73">GP-4 · [BREAKDOWN] + [ABSENT]</text>
+  <text x="66" y="236" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="12" fill="#FFFFFF">Overlock M-OL-02 Down (Neck Rib)</text>
+  <text x="66" y="254" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="12" fill="#B3D4FF">+ Absent Operator Op-09 (Side Seam)</text>
+
+  <!-- Ticket Card 2 -->
+  <rect x="52" y="282" width="300" height="68" rx="8" fill="#172B4D" stroke="#4C9AFF" stroke-opacity="0.55" stroke-width="1.2"/>
+  <text x="66" y="302" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="700" fill="#79E2F2">GP-3 · EXPORT PO-2041</text>
+  <text x="66" y="321" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="12" fill="#FFFFFF">2,400 pcs · Vessel Cutoff: 3 Working Days</text>
+  <text x="66" y="338" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11.5" fill="#FFAB00">Raw Unrebalanced Output: 0.0 pcs/h (CRITICAL)</text>
+
+  <!-- Lifecycle Pill -->
+  <rect x="52" y="364" width="300" height="82" rx="8" fill="#091E42" stroke="#36B37E" stroke-opacity="0.45" stroke-width="1"/>
+  <text x="66" y="385" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="12" font-weight="700" fill="#79F2C0">Closed-Loop Jira Lifecycle</text>
+  <text x="66" y="404" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11.5" fill="#DEEBFF">• Issue Created/Updated → Auto PO Risk Plan</text>
+  <text x="66" y="421" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11.5" fill="#DEEBFF">• Inline Issue Panel: LinePulse Floor Twin</text>
+  <text x="66" y="438" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11.5" fill="#DEEBFF">• Marked Done → Auto [Line Recovered] Clear</text>
+
+  <!-- Arrow 1 -> 2 -->
+  <path d="M372 280 L394 280" stroke="#4C9AFF" stroke-width="2.5" stroke-linecap="round"/>
+  <polygon points="394,274 404,280 394,286" fill="#4C9AFF"/>
+
+  <!-- COLUMN 2: U-SHAPED GSD TWIN & 4-MODE BALANCER -->
+  <g filter="url(#cardShadow)">
+    <rect x="408" y="96" width="384" height="368" rx="12" fill="#0F294D" stroke="#36B37E" stroke-opacity="0.45" stroke-width="1.2"/>
+  </g>
+  <rect x="424" y="114" width="176" height="22" rx="6" fill="#00875A" fill-opacity="0.28" stroke="#36B37E" stroke-width="1"/>
+  <text x="512" y="129" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10.5" font-weight="700" fill="#79F2C0">2 · GSD U-LINE DIGITAL TWIN</text>
+  <text x="424" y="160" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="16" font-weight="700" fill="#FFFFFF">4-Mode Multi-Skill Line Optimizer</text>
+  <text x="424" y="179" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="12" fill="#97A0AF">Discrete-Time WIP DAG + Conflict-Free Machine Slots</text>
+
+  <!-- U-Line Visual Box -->
+  <rect x="424" y="194" width="352" height="172" rx="9" fill="#091E42" stroke="#2684FF" stroke-opacity="0.35" stroke-width="1"/>
+  <text x="438" y="213" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10.5" font-weight="700" fill="#B3D4FF">U-SHAPED FLOOR SEATS (TOP LEG → TURN → BOTTOM LEG)</text>
+
+  <!-- Top Row Stations -->
+  <rect x="438" y="223" width="72" height="44" rx="6" fill="#172B4D" stroke="#36B37E" stroke-width="1.2"/>
+  <text x="474" y="239" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" font-weight="700" fill="#79F2C0">SQ 1 · SNLS</text>
+  <text x="474" y="255" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="9.5" fill="#DEEBFF">65% + Couple</text>
+
+  <rect x="520" y="223" width="72" height="44" rx="6" fill="#172B4D" stroke="#36B37E" stroke-width="1.2"/>
+  <text x="556" y="239" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" font-weight="700" fill="#79F2C0">SQ 2 · O/L</text>
+  <text x="556" y="255" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="9.5" fill="#FFAB00">Spare Swapped</text>
+
+  <rect x="602" y="223" width="72" height="44" rx="6" fill="#172B4D" stroke="#4C9AFF" stroke-width="1.2"/>
+  <text x="638" y="239" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" font-weight="700" fill="#B3D4FF">SQ 3 · F/L</text>
+  <text x="638" y="255" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="9.5" fill="#DEEBFF">Shared Slot</text>
+
+  <rect x="684" y="223" width="74" height="44" rx="6" fill="#172B4D" stroke="#36B37E" stroke-width="1.2"/>
+  <text x="721" y="239" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" font-weight="700" fill="#79F2C0">SQ 4 · SNLS</text>
+  <text x="721" y="255" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="9.5" fill="#DEEBFF">Station SWAP</text>
+
+  <!-- U-Turn Connector -->
+  <path d="M758 245 C772 245, 772 315, 758 315" fill="none" stroke="#4C9AFF" stroke-width="2" stroke-dasharray="3,3"/>
+
+  <!-- Coupled Walking Arc -->
+  <path d="M474 267 C474 287, 556 287, 556 293" fill="none" stroke="#36B37E" stroke-width="2" stroke-dasharray="4,3"/>
+  <rect x="462" y="273" width="146" height="17" rx="8" fill="#06392A" stroke="#36B37E" stroke-width="1"/>
+  <text x="535" y="285" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="9.5" font-weight="700" fill="#79F2C0">Sew ~16 pcs → switch (10m)</text>
+
+  <!-- Bottom Row Stations -->
+  <rect x="438" y="295" width="72" height="44" rx="6" fill="#172B4D" stroke="#36B37E" stroke-width="1.2"/>
+  <text x="474" y="311" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" font-weight="700" fill="#79F2C0">SQ 8 · PACK</text>
+  <text x="474" y="327" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="9.5" fill="#79F2C0">99.0 pcs/h</text>
+
+  <rect x="520" y="295" width="72" height="44" rx="6" fill="#172B4D" stroke="#36B37E" stroke-width="1.2"/>
+  <text x="556" y="311" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" font-weight="700" fill="#79F2C0">SQ 7 · O/L</text>
+  <text x="556" y="327" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="9.5" fill="#DEEBFF">Coupled +35%</text>
+
+  <rect x="602" y="295" width="72" height="44" rx="6" fill="#172B4D" stroke="#4C9AFF" stroke-width="1.2"/>
+  <text x="638" y="311" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" font-weight="700" fill="#B3D4FF">SQ 6 · BTK</text>
+  <text x="638" y="327" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="9.5" fill="#DEEBFF">98.4 pcs/h</text>
+
+  <rect x="684" y="295" width="74" height="44" rx="6" fill="#172B4D" stroke="#4C9AFF" stroke-width="1.2"/>
+  <text x="721" y="311" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" font-weight="700" fill="#B3D4FF">SQ 5 · COVER</text>
+  <text x="721" y="327" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="9.5" fill="#DEEBFF">101.2 pcs/h</text>
+
+  <text x="438" y="356" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10.5" fill="#79E2F2">Standby Pool: M-OL-SPARE-01 Activated · + Custom Excel/CSV GSD Builder</text>
+
+  <!-- 4 Feature Pills under U-Line -->
+  <rect x="424" y="378" width="171" height="32" rx="7" fill="#172B4D" stroke="#4C9AFF" stroke-opacity="0.45"/>
+  <text x="509" y="398" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11" font-weight="600" fill="#DEEBFF">Operator Skill Matrix Tab</text>
+
+  <rect x="605" y="378" width="171" height="32" rx="7" fill="#172B4D" stroke="#4C9AFF" stroke-opacity="0.45"/>
+  <text x="690" y="398" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11" font-weight="600" fill="#DEEBFF">+ Custom GSD Style CSV</text>
+
+  <rect x="424" y="418" width="171" height="32" rx="7" fill="#172B4D" stroke="#36B37E" stroke-opacity="0.45"/>
+  <text x="509" y="438" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11" font-weight="600" fill="#79F2C0">3 Real Sri Lankan GSDs</text>
+
+  <rect x="605" y="418" width="171" height="32" rx="7" fill="#172B4D" stroke="#36B37E" stroke-opacity="0.45"/>
+  <text x="690" y="438" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11" font-weight="600" fill="#79F2C0">8 Ops → 11 SQ Sub-Unity</text>
+
+  <!-- Arrow 2 -> 3 -->
+  <path d="M796 280 L818 280" stroke="#36B37E" stroke-width="2.5" stroke-linecap="round"/>
+  <polygon points="818,274 828,280 818,286" fill="#36B37E"/>
+
+  <!-- COLUMN 3: VERIFIED BENCHMARKS & ROVO / MCP -->
+  <g filter="url(#cardShadow)">
+    <rect x="832" y="96" width="332" height="368" rx="12" fill="#0F294D" stroke="#2684FF" stroke-opacity="0.35" stroke-width="1.2"/>
+  </g>
+  <rect x="848" y="114" width="174" height="22" rx="6" fill="#0052CC" fill-opacity="0.35" stroke="#4C9AFF" stroke-width="1"/>
+  <text x="935" y="129" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10.5" font-weight="700" fill="#B3D4FF">3 · OUTPUT &amp; ROVO / MCP</text>
+  <text x="848" y="160" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="16" font-weight="700" fill="#FFFFFF">Verified Output Recovery</text>
+  <text x="848" y="179" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="12" fill="#97A0AF">Line A Shocked Benchmark (+67% vs Naive)</text>
+
+  <!-- Bar Comparison -->
+  <rect x="848" y="194" width="300" height="122" rx="8" fill="#091E42" stroke="#2684FF" stroke-opacity="0.3"/>
+  <text x="862" y="215" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11" fill="#FF8F73">Raw Shock: 0.0 pcs/h (Line Stalled)</text>
+  <rect x="862" y="221" width="14" height="10" rx="4" fill="#FF5630"/>
+
+  <text x="862" y="249" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11" fill="#FFE380">Naive Machine Swap: 59.4 pcs/h (LATE)</text>
+  <rect x="862" y="255" width="162" height="10" rx="4" fill="url(#amberBar)"/>
+
+  <text x="862" y="284" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11.5" font-weight="700" fill="#79F2C0">LinePulse Rebalance: 99.0 pcs/h (ON_TRACK)</text>
+  <rect x="862" y="291" width="270" height="12" rx="5" fill="url(#greenBar)"/>
+
+  <!-- Real GSD Benchmarks -->
+  <rect x="848" y="326" width="300" height="58" rx="8" fill="#172B4D" stroke="#36B37E" stroke-opacity="0.45"/>
+  <text x="862" y="345" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11" font-weight="700" fill="#79F2C0">Real Anonymized GSD Recovery Rates</text>
+  <text x="862" y="363" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.8" fill="#FFFFFF">Bra: 103.3/h · Brief: 118.9/h · Body: 88.6/h</text>
+  <text x="862" y="377" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10" fill="#B3D4FF">All 3 exceed 80% GSD Factory Target Pcs/h</text>
+
+  <!-- Rovo + MCP + Handover Box -->
+  <rect x="848" y="394" width="300" height="56" rx="8" fill="#091E42" stroke="#4C9AFF" stroke-opacity="0.45"/>
+  <text x="862" y="414" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11.5" font-weight="700" fill="#79E2F2">rovo:agent · rovo:mcp · rovo:skill</text>
+  <text x="862" y="432" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11" fill="#DEEBFF">&quot;Will PO-2041 make Friday's vessel cutoff?&quot;</text>
+  <text x="862" y="445" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10" fill="#97A0AF">+ Fair USD / LKR Shift Bonus Ledger → Jira PO</text>
+
+  <!-- Bottom Footer Bar -->
+  <text x="600" y="502" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="12" font-weight="600" fill="#B3D4FF">Codegeist 2026 · Apps for Specialized Industries (Manufacturing) · Best Agents (`rovo:agent`) · Best Atlassian MCP (`rovo:mcp`)</text>
+</svg>
