@@ -535,9 +535,15 @@ body {
 }
 
 .lp-uline-row .lp-uline-seat {
-  flex: 0 0 132px;
-  min-width: 126px;
-  max-width: 146px;
+  flex: 1 1 0;
+  min-width: 86px;
+  max-width: 148px;
+}
+
+.lp-uline-absent-lbl {
+  font-size: 9.5px;
+  font-weight: 800;
+  color: #bf2600;
 }
 
 .lp-uline-spare-pool {
