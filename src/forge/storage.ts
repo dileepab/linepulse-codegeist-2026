@@ -255,7 +255,7 @@ export async function loadPlantState(
       }
     }
     ensureShockBuckets(existing);
-    if (!existing.poCutoffCustom && workingDaysBetween(todayDate, existing.po.cutoffDate) <= 0) {
+    if (!existing.poCutoffCustom && workingDaysBetween(todayDate, existing.po.cutoffDate) < 3) {
       existing.po = {
         ...existing.po,
         cutoffDate: addWorkingDays(todayDate, 3),

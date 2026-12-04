@@ -18,7 +18,7 @@ describe('storage relative PO cutoff healing', () => {
     kvsStore.clear();
   });
 
-  it('refreshes stale non-custom PO cutoff dates on load while preserving custom judge cutoffs', async () => {
+  it('refreshes stale or <3-working-day non-custom PO cutoffs on load while preserving custom cutoffs', async () => {
     const stale = createInitialPlantState('GP', '2026-12-02');
     stale.po.cutoffDate = '2026-12-11';
     stale.poCutoffCustom = false;
@@ -27,14 +27,18 @@ describe('storage relative PO cutoff healing', () => {
     const refreshed = await loadPlantState('2027-01-10');
     expect(refreshed.po.cutoffDate).toBe(addWorkingDays('2027-01-10', 3));
 
+    // Next-day load when remaining working days dropped from 3 to 2 also rolls forward to 3 working days
+    const nextDay = await loadPlantState('2027-01-12');
+    expect(nextDay.po.cutoffDate).toBe(addWorkingDays('2027-01-12', 3));
+
     const custom: PlantState = {
-      ...refreshed,
-      po: { ...refreshed.po, cutoffDate: '2026-12-11' },
+      ...nextDay,
+      po: { ...nextDay.po, cutoffDate: '2026-12-11' },
       poCutoffCustom: true,
     };
     kvsStore.set('linepulse:plant-state:v1', custom);
 
-    const preserved = await loadPlantState('2027-01-10');
+    const preserved = await loadPlantState('2027-01-12');
     expect(preserved.po.cutoffDate).toBe('2026-12-11');
   });
 
