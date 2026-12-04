@@ -341,7 +341,9 @@ export function rebalance(
       );
 
       const isGsdCoupledMode =
-        line.dataSource === 'real' || assignments.some((a) => (a.share ?? 1) < 0.999);
+        shocks.length > 0 ||
+        line.dataSource === 'real' ||
+        assignments.some((a) => (a.share ?? 1) < 0.999);
 
       const coupleCandidates = line.operators
         .filter((op) => {
