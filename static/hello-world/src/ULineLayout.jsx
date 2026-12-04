@@ -10,20 +10,17 @@ export default function ULineLayout({
   onRemoveSpareMachine,
   busy = false,
 }) {
-  const [mode, setMode] = useState(() => (shocks.length > 0 ? 'before' : 'after'));
+  const [mode, setMode] = useState('after');
   const [selectedMachineId, setSelectedMachineId] = useState(null);
-  const prevRef = useRef({ lineId: activeLine.id, shockCount: shocks.length });
+  const prevLineRef = useRef(activeLine.id);
 
   useEffect(() => {
-    const prev = prevRef.current;
-    const lineChanged = prev.lineId !== activeLine.id;
-    if (shocks.length > 0 && (prev.shockCount === 0 || lineChanged)) {
-      setMode('before');
-    } else if (shocks.length === 0 && (prev.shockCount > 0 || lineChanged)) {
+    if (prevLineRef.current !== activeLine.id) {
       setMode('after');
+      setSelectedMachineId(null);
+      prevLineRef.current = activeLine.id;
     }
-    prevRef.current = { lineId: activeLine.id, shockCount: shocks.length };
-  }, [activeLine.id, shocks.length]);
+  }, [activeLine.id]);
 
   const naiveCap = naiveFix ? naiveFix.capacity : plan.naiveFix.capacity;
   const naiveSim = naiveFix ? naiveFix.sim : plan.naiveFix.sim;
@@ -88,19 +85,46 @@ export default function ULineLayout({
     }
 
     const assignsByMachine = new Map();
+    const absentAssignsByMachine = new Map();
     for (const a of lineView.assignments) {
-      if (absentSet.has(a.operatorId)) continue;
+      if (absentSet.has(a.operatorId)) {
+        const absList = absentAssignsByMachine.get(a.machineId) || [];
+        absList.push(a);
+        absentAssignsByMachine.set(a.machineId, absList);
+        continue;
+      }
       const list = assignsByMachine.get(a.machineId) || [];
       list.push(a);
       assignsByMachine.set(a.machineId, list);
     }
 
+    const dedupeSortOps = (rawAssigns) => {
+      const seen = new Set();
+      const result = [];
+      for (const a of rawAssigns) {
+        const op = opById.get(a.operationId);
+        if (op && !seen.has(op.id)) {
+          seen.add(op.id);
+          result.push(op);
+        }
+      }
+      return result.sort((x, y) => x.displaySeq - y.displaySeq);
+    };
+
     const seats = lineView.machines.map((m, rawIdx) => {
       const mAssigns = assignsByMachine.get(m.id) || [];
+      const mAbsentAssigns = mAssigns.length === 0 ? absentAssignsByMachine.get(m.id) || [] : [];
       const isDown = downSet.has(m.id);
-      const ops = mAssigns
-        .map((a) => opById.get(a.operationId))
-        .filter(Boolean);
+      const ops = dedupeSortOps(mAssigns.length > 0 ? mAssigns : mAbsentAssigns);
+      const absentNames = Array.from(
+        new Set(
+          mAbsentAssigns.map((a) => {
+            const o = operatorById.get(a.operatorId);
+            return o ? o.name : a.operatorId;
+          })
+        )
+      );
+      const isUnstaffedAbsent = mAssigns.length === 0 && mAbsentAssigns.length > 0;
       const minSeq =
         ops.length > 0
           ? Math.min(...ops.map((o) => o.displaySeq))
@@ -127,7 +151,7 @@ export default function ULineLayout({
       const touchesZero = ops.some((o) => (capObjMap?.[o.id]?.piecesPerHour ?? 0) <= 0.01);
 
       let tone = 'spare';
-      if (isDown || touchesZero) {
+      if (isDown || isUnstaffedAbsent || touchesZero) {
         tone = 'down';
       } else if (touchesBottleneck && mAssigns.length > 0) {
         tone = 'bottleneck';
@@ -137,10 +161,12 @@ export default function ULineLayout({
 
       return {
         machineId: m.id,
-        shortId: m.id.replace(/^[a-z]+-M-/i, '').replace(/^M-/i, ''),
+        shortId: m.id.replace(/^[a-z0-9-]+-M-/i, '').replace(/^M-/i, ''),
         code: m.machineCode || m.type,
         type: m.type,
         isDown,
+        isUnstaffedAbsent,
+        absentNames,
         minSeq,
         ops,
         operatorBadges,
@@ -218,9 +244,14 @@ export default function ULineLayout({
           <span className="lp-uline-id">{seat.shortId}</span>
         </div>
         <div className="lp-uline-seq">{seqText}</div>
-        {seat.ops.length > 0 && (
-          <div className="lp-uline-opname" title={seat.ops.map((o) => o.name).join(' + ')}>
-            {seat.ops[0].name}
+        {seat.ops.map((o) => (
+          <div key={o.id} className="lp-uline-opname" title={`SQ ${o.displaySeq}: ${o.name}`}>
+            {seat.ops.length > 1 ? `${o.displaySeq}. ${o.name}` : o.name}
+          </div>
+        ))}
+        {seat.isUnstaffedAbsent && (
+          <div className="lp-uline-absent-lbl">
+            Absent: {seat.absentNames.join(', ')}
           </div>
         )}
         {seat.operatorBadges.map((b, idx) => (
@@ -236,7 +267,7 @@ export default function ULineLayout({
             )}
           </div>
         ))}
-        {seat.operatorBadges.length === 0 && !seat.isDown && (
+        {seat.operatorBadges.length === 0 && !seat.isDown && !seat.isUnstaffedAbsent && (
           <div className="lp-uline-spare-lbl">Standby W/P</div>
         )}
       </button>
@@ -360,14 +391,16 @@ export default function ULineLayout({
               </strong>{' '}
               · Operator(s):{' '}
               <strong>
-                {inspectedSeat.operatorBadges
-                  .map(
-                    (b) =>
-                      `${b.operatorName} (${b.sharePct}%${
-                        b.isCoupled ? `, coupled with ${b.walkTargetLabel}` : ''
-                      })`
-                  )
-                  .join(', ')}
+                {inspectedSeat.isUnstaffedAbsent
+                  ? `Absent (${inspectedSeat.absentNames.join(', ')}) — Unstaffed 0 pcs/h`
+                  : inspectedSeat.operatorBadges
+                      .map(
+                        (b) =>
+                          `${b.operatorName} (${b.sharePct}%${
+                            b.isCoupled ? `, coupled with ${b.walkTargetLabel}` : ''
+                          })`
+                      )
+                      .join(', ')}
               </strong>
             </>
           ) : (
