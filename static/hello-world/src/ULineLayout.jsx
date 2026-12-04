@@ -7,6 +7,8 @@ export default function ULineLayout({
   naiveFix,
   plan,
   shocks,
+  onRemoveSpareMachine,
+  busy = false,
 }) {
   const [mode, setMode] = useState(() => (shocks.length > 0 ? 'before' : 'after'));
   const [selectedMachineId, setSelectedMachineId] = useState(null);
@@ -52,10 +54,23 @@ export default function ULineLayout({
 
   const bottleneckId = simData.bottleneckOperationId;
 
-  const { topRow, turnSeat, bottomRow, machineSummary, seatMap } = useMemo(() => {
+  const { topRow, turnSeat, bottomRow, spareSeats, machineSummary, seatMap } = useMemo(() => {
     const opById = new Map(
       lineView.style.operations.map((op, idx) => [op.id, { ...op, displaySeq: op.seqNo ?? idx + 1 }])
     );
+    const baselineOpById = new Map(
+      activeLine.style.operations.map((op, idx) => [op.id, op.seqNo ?? idx + 1])
+    );
+    const baselineSeqByMachine = new Map();
+    for (const a of activeLine.assignments) {
+      const seq = baselineOpById.get(a.operationId);
+      if (seq !== undefined) {
+        const prev = baselineSeqByMachine.get(a.machineId);
+        if (prev === undefined || seq < prev) {
+          baselineSeqByMachine.set(a.machineId, seq);
+        }
+      }
+    }
     const operatorById = new Map(lineView.operators.map((o) => [o.id, o]));
 
     // Track all active assignments per operator so we can show Couple O:P walking links
@@ -89,7 +104,7 @@ export default function ULineLayout({
       const minSeq =
         ops.length > 0
           ? Math.min(...ops.map((o) => o.displaySeq))
-          : 100 + rawIdx;
+          : baselineSeqByMachine.get(m.id) ?? 100 + rawIdx;
 
       const operatorBadges = mAssigns.map((a) => {
         const opObj = operatorById.get(a.operatorId);
@@ -133,24 +148,25 @@ export default function ULineLayout({
       };
     });
 
-    // Order active machines in operation sequence around the U-shape; keep spares grouped naturally
-    const activeSeats = seats.filter((s) => s.ops.length > 0 || s.isDown).sort((a, b) => a.minSeq - b.minSeq);
-    const spareSeats = seats.filter((s) => s.ops.length === 0 && !s.isDown);
-    const ordered = [...activeSeats, ...spareSeats];
+    // Order active/down machines strictly in operation sequence around the U-shape; keep spares in separate pool below
+    const activeSeats = seats
+      .filter((s) => s.ops.length > 0 || s.isDown)
+      .sort((a, b) => a.minSeq - b.minSeq);
+    const spares = seats.filter((s) => s.ops.length === 0 && !s.isDown);
 
-    const byId = new Map(ordered.map((s) => [s.machineId, s]));
+    const byId = new Map(seats.map((s) => [s.machineId, s]));
 
     let top = [];
     let turn = null;
     let bottom = [];
-    if (ordered.length <= 4) {
-      top = ordered;
+    if (activeSeats.length <= 4) {
+      top = activeSeats;
     } else {
-      const half = Math.ceil((ordered.length - 1) / 2);
-      top = ordered.slice(0, half);
-      turn = ordered[half] || null;
-      // Reverse bottom leg so physical flow reads clockwise: Top L->R, Turn Down, Bottom R->L to Packing Table!
-      bottom = ordered.slice(half + 1).reverse();
+      const half = Math.ceil((activeSeats.length - 1) / 2);
+      top = activeSeats.slice(0, half);
+      turn = activeSeats[half] || null;
+      // Reverse bottom leg so physical flow reads clockwise: Top L->R, Turn Down, Bottom R->L to Packing Exit
+      bottom = activeSeats.slice(half + 1).reverse();
     }
 
     // GSD Machine Details summary counts
@@ -168,10 +184,11 @@ export default function ULineLayout({
       topRow: top,
       turnSeat: turn,
       bottomRow: bottom,
+      spareSeats: spares,
       machineSummary: Array.from(counts.values()),
       seatMap: byId,
     };
-  }, [lineView, absentSet, downSet, bottleneckId, capObjMap]);
+  }, [activeLine, lineView, absentSet, downSet, bottleneckId, capObjMap]);
 
   const inspectedSeat =
     (selectedMachineId && seatMap.get(selectedMachineId)) ||
@@ -280,7 +297,7 @@ export default function ULineLayout({
 
       <div className="lp-uline-board">
         <div className="lp-uline-flow-label">INCOMING CUT BUNDLES → TOP LEG (LEFT → RIGHT)</div>
-        <div className="lp-uline-row">{topRow.map(renderSeat)}</div>
+        <div className="lp-uline-row lp-uline-row-top">{topRow.map(renderSeat)}</div>
 
         {turnSeat && (
           <div className="lp-uline-turn-wrap">
@@ -291,12 +308,43 @@ export default function ULineLayout({
 
         {bottomRow.length > 0 && (
           <>
-            <div className="lp-uline-row">{bottomRow.map(renderSeat)}</div>
-            <div className="lp-uline-flow-label">
+            <div className="lp-uline-row lp-uline-row-bottom">{bottomRow.map(renderSeat)}</div>
+            <div className="lp-uline-flow-label" style={{ textAlign: 'right' }}>
               ← PACKING / HANGERS EXIT &nbsp;·&nbsp; BOTTOM LEG (RIGHT → LEFT) ←
             </div>
           </>
         )}
+
+        <div className="lp-uline-spare-pool">
+          <div className="lp-uline-flow-label">
+            STANDBY / SPARE MACHINE POOL ({spareSeats.length})
+          </div>
+          {spareSeats.length === 0 ? (
+            <div className="lp-kpi-sub">
+              No standby spare machines left on this line (add one under STEP 2 if needed).
+            </div>
+          ) : (
+            <div className="lp-uline-spare-grid">
+              {spareSeats.map((seat) => (
+                <div key={seat.machineId} className="lp-uline-seat-wrap">
+                  {renderSeat(seat)}
+                  {onRemoveSpareMachine && (
+                    <button
+                      type="button"
+                      className="lp-uline-remove-btn"
+                      disabled={busy}
+                      title={`Remove standby spare machine ${seat.machineId}`}
+                      aria-label={`Remove spare machine ${seat.machineId}`}
+                      onClick={() => onRemoveSpareMachine(seat.machineId)}
+                    >
+                      ×
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
       </div>
 
       {inspectedSeat && (

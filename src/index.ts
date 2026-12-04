@@ -2,13 +2,19 @@ import Resolver from '@forge/resolver';
 import {
   DEMO_SHOCKS,
   GSD_DEMO_SHOCKS_BY_LINE,
+  addSpareMachineToLine,
+  buildCustomGsdLine,
   computeGsdMetrics,
   createDemoPo,
   createLineDemoPo,
+  parseGsdPasteText,
+  removeSpareMachineFromLine,
+  type CustomOperationInput,
   type Currency,
   type ProductionLine,
   type ProductionOrder,
   type ShockEvent,
+  type SpareMachineRequest,
 } from './domain';
 import {
   buildHandoverBriefData,
@@ -103,13 +109,25 @@ resolver.define<{ projectKey: string }>('selectProject', async ({ payload }) => 
 
 resolver.define<{ lineId: string; withSampleShocks?: boolean }>('selectLine', async ({ payload }) => {
   const state = await loadPlantState();
-  if (state.lines.some((l) => l.id === payload.lineId)) {
+  const selectedLine = state.lines.find((l) => l.id === payload.lineId);
+  if (selectedLine) {
     state.activeLineId = payload.lineId;
     if (!state.poCutoffCustom) {
-      const nextPo =
-        createLineDemoPo(payload.lineId, state.po.cutoffDate) ??
-        { ...createDemoPo(todayUtcDate(), 3), cutoffDate: state.po.cutoffDate };
-      state.po = nextPo;
+      if (selectedLine.id.startsWith('line-custom-')) {
+        state.po = {
+          id: `PO-${selectedLine.id.replace(/^line-custom-/, '').slice(0, 8).toUpperCase()}`,
+          styleId: selectedLine.style.styleId,
+          lineId: selectedLine.id,
+          quantity: 1500,
+          completedQty: 0,
+          cutoffDate: state.po.cutoffDate,
+        };
+      } else {
+        const nextPo =
+          createLineDemoPo(payload.lineId, state.po.cutoffDate) ??
+          { ...createDemoPo(todayUtcDate(), 3), cutoffDate: state.po.cutoffDate };
+        state.po = nextPo;
+      }
     }
     if (payload.withSampleShocks) {
       ensureShockBuckets(state);
@@ -146,6 +164,128 @@ resolver.define('resetDemoScenario', async () => {
   const projects = await listJiraProjects();
   return buildDashboardPayload(state, projects);
 });
+
+resolver.define<{
+  styleName: string;
+  styleCode?: string;
+  manpower: number;
+  operations?: CustomOperationInput[];
+  pastedText?: string;
+  spareMachines?: SpareMachineRequest[];
+  poQuantity?: number;
+  poCutoffDate?: string;
+}>('createCustomStyle', async ({ payload }) => {
+  const state = await loadPlantState();
+  const operations =
+    payload.operations && payload.operations.length > 0
+      ? payload.operations
+      : parseGsdPasteText(payload.pastedText ?? '');
+
+  const customCount = state.lines.filter((l) => l.id.startsWith('line-custom-')).length;
+  if (customCount >= 10) {
+    throw new Error('Maximum of 10 custom GSD styles stored; click Reset before adding more.');
+  }
+
+  let customLine = buildCustomGsdLine({
+    styleName: payload.styleName,
+    styleCode: payload.styleCode,
+    manpower: payload.manpower,
+    operations,
+    spareMachines: payload.spareMachines,
+  });
+
+  const existingIds = new Set(state.lines.map((l) => l.id));
+  if (existingIds.has(customLine.id)) {
+    let suffix = 2;
+    while (existingIds.has(`${customLine.id}-${suffix}`)) {
+      suffix += 1;
+    }
+    customLine = {
+      ...customLine,
+      id: `${customLine.id}-${suffix}`,
+      style: {
+        ...customLine.style,
+        styleId: `${customLine.style.styleId}-${suffix}`,
+      },
+    };
+  }
+
+  state.lines.push(customLine);
+  state.activeLineId = customLine.id;
+  ensureShockBuckets(state);
+
+  const validQty = Number(payload.poQuantity);
+  const cutoffDate = payload.poCutoffDate || state.po.cutoffDate;
+  if (payload.poCutoffDate && payload.poCutoffDate !== state.po.cutoffDate) {
+    state.poCutoffCustom = true;
+  }
+  const cleanCode = (payload.styleCode ?? '').trim().toUpperCase().replace(/[^A-Z0-9-]/g, '');
+  state.po = {
+    id: cleanCode ? `PO-${cleanCode.slice(0, 12)}` : `PO-CUSTOM-${customCount + 1}`,
+    styleId: customLine.style.styleId,
+    lineId: customLine.id,
+    quantity: Number.isFinite(validQty) && validQty > 0 ? Math.round(validQty) : 1500,
+    completedQty: 0,
+    cutoffDate,
+  };
+
+  await savePlantState(state);
+  const projects = await listJiraProjects();
+  return {
+    ...buildDashboardPayload(state, projects),
+    actionNotice: `Created custom GSD line "${customLine.name}" (${customLine.machines.length} W/P).`,
+  };
+});
+
+resolver.define<{ lineId?: string; machineCode: string; count?: number }>(
+  'addSpareMachine',
+  async ({ payload }) => {
+    const state = await loadPlantState();
+    const targetId = payload.lineId ?? state.activeLineId;
+    const idx = state.lines.findIndex((l) => l.id === targetId);
+    if (idx === -1) {
+      throw new Error(`Unknown line "${targetId}"`);
+    }
+    const { line: updated, addedIds } = addSpareMachineToLine(
+      state.lines[idx]!,
+      payload.machineCode,
+      payload.count ?? 1
+    );
+    state.lines[idx] = updated;
+    await savePlantState(state);
+    const projects = await listJiraProjects();
+    return {
+      ...buildDashboardPayload(state, projects),
+      actionNotice: `Added spare machine(s): ${addedIds.join(', ')}`,
+    };
+  }
+);
+
+resolver.define<{ lineId?: string; machineId: string }>(
+  'removeSpareMachine',
+  async ({ payload }) => {
+    const state = await loadPlantState();
+    const targetId = payload.lineId ?? state.activeLineId;
+    const idx = state.lines.findIndex((l) => l.id === targetId);
+    if (idx === -1) {
+      throw new Error(`Unknown line "${targetId}"`);
+    }
+    state.lines[idx] = removeSpareMachineFromLine(state.lines[idx]!, payload.machineId);
+    ensureShockBuckets(state);
+    const isRemovedDown = (s: ShockEvent) =>
+      !(s.type === 'MACHINE_DOWN' && s.machineId === payload.machineId);
+    state.manualShocksByLine![targetId] = (state.manualShocksByLine![targetId] ?? []).filter(
+      isRemovedDown
+    );
+    recomputeLineShocks(state, targetId);
+    await savePlantState(state);
+    const projects = await listJiraProjects();
+    return {
+      ...buildDashboardPayload(state, projects),
+      actionNotice: `Removed standby spare machine ${payload.machineId}.`,
+    };
+  }
+);
 
 resolver.define<{
   lineId?: string;

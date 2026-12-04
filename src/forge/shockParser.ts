@@ -37,28 +37,36 @@ function normalizeMachineAlias(text: string, line: ProductionLine): string[] {
     }
   }
 
-  // Friendly aliases like "Overlock #2", "Overlock 2", "SNLS #1", "Flatlock #3"
-  const aliasRules: Array<[RegExp, string]> = [
-    [/OVERLOCK\s*#?\s*0?(\d+)/gi, 'M-OL-'],
-    [/FLATLOCK\s*#?\s*0?(\d+)/gi, 'M-FL-'],
-    [/ZIGZAG\s*#?\s*0?(\d+)/gi, 'M-ZZ-'],
-    [/ZZAG\s*#?\s*0?(\d+)/gi, 'M-ZZ-'],
-    [/SNLS\s*#?\s*0?(\d+)/gi, 'M-SN-'],
-    [/DNLS\s*#?\s*0?(\d+)/gi, 'M-DN-'],
-    [/BARTACK\s*#?\s*0?(\d+)/gi, 'M-BT-'],
-    [/BTMC\s*#?\s*0?(\d+)/gi, 'M-BT-'],
-    [/QC\s*#?\s*0?(\d+)/gi, 'M-QC-'],
+  // Friendly aliases like "Overlock #2", "Overlock 2", "SNLS #1", "Flatlock #3" (supports presets + custom lines)
+  const aliasRules: Array<[RegExp, string, ProductionLine['machines'][number]['type']]> = [
+    [/OVERLOCK\s*#?\s*0?(\d+)/gi, 'M-OL-', 'OVERLOCK'],
+    [/FLATLOCK\s*#?\s*0?(\d+)/gi, 'M-FL-', 'FLATLOCK'],
+    [/ZIGZAG\s*#?\s*0?(\d+)/gi, 'M-ZZ-', 'ZIGZAG'],
+    [/ZZAG\s*#?\s*0?(\d+)/gi, 'M-ZZ-', 'ZIGZAG'],
+    [/SNLS\s*#?\s*0?(\d+)/gi, 'M-SN-', 'SNLS'],
+    [/DNLS\s*#?\s*0?(\d+)/gi, 'M-DN-', 'DNLS'],
+    [/BARTACK\s*#?\s*0?(\d+)/gi, 'M-BT-', 'BARTACK'],
+    [/BTMC\s*#?\s*0?(\d+)/gi, 'M-BT-', 'BARTACK'],
+    [/QC\s*#?\s*0?(\d+)/gi, 'M-QC-', 'QC'],
   ];
 
   const rawLineKey = line.id.replace(/^line-/, '').replace(/^gsd-/, '');
   const linePrefix = line.id === 'line-a' ? '' : `${rawLineKey === 'bra' ? 'kti' : rawLineKey === 'brief' ? 'sn' : rawLineKey === 'body' ? 'bo' : rawLineKey}-`;
-  for (const [regex, prefix] of aliasRules) {
+  for (const [regex, prefix, machineType] of aliasRules) {
     let match: RegExpExecArray | null;
     while ((match = regex.exec(text)) !== null) {
       const num = match[1]?.padStart(2, '0') ?? '';
       const candidateId = `${linePrefix}${prefix}${num}`;
-      if (line.machines.some((m) => m.id === candidateId)) {
-        found.add(candidateId);
+      const directMatch = line.machines.find((m) => m.id === candidateId);
+      if (directMatch) {
+        found.add(directMatch.id);
+      } else if (num) {
+        const suffixMatch = line.machines.find(
+          (m) => m.type === machineType && new RegExp(`-${num}$`, 'i').test(m.id)
+        );
+        if (suffixMatch) {
+          found.add(suffixMatch.id);
+        }
       }
     }
   }
@@ -90,11 +98,22 @@ export function parseJiraIssueToShocks(
   for (const l of lines) {
     const lineTag = l.id.toLowerCase();
     const shortTag = l.id.replace(/-/g, ' ').toLowerCase();
-    const styleCode = l.style.styleId.replace(/^gsd-/, '').toLowerCase();
+    const styleCode = l.style.styleId.replace(/^gsd-(?:custom-)?/i, '').toLowerCase();
+    const lineNameLower = l.name.toLowerCase();
+    const styleNameLower = l.style.name.toLowerCase();
+    const strippedLineTitle = lineNameLower
+      .split('—')
+      .slice(1)
+      .join('—')
+      .replace(/\(.*\)$/, '')
+      .trim();
     if (
       lower.includes(lineTag) ||
       lower.includes(shortTag) ||
-      (styleCode.length >= 5 && lower.includes(styleCode))
+      (styleCode.length >= 5 && lower.includes(styleCode)) ||
+      (lineNameLower.length >= 4 && lower.includes(lineNameLower)) ||
+      (styleNameLower.length >= 4 && lower.includes(styleNameLower)) ||
+      (strippedLineTitle.length >= 4 && lower.includes(strippedLineTitle))
     ) {
       targetLine = l;
       break;
@@ -134,10 +153,16 @@ export function parseJiraIssueToShocks(
     labelsLower.includes('linepulse-absent');
 
   if (mentionsAbsent) {
+    const matchedOps = new Set<string>();
+    const escapeRx = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     for (const op of targetLine.operators) {
-      const idPat = new RegExp(`\\b${op.id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i');
-      if (idPat.test(fullText)) {
-        shocks.push({ type: 'ABSENT', operatorId: op.id });
+      const idPat = new RegExp(`\\b${escapeRx(op.id)}\\b`, 'i');
+      const namePat = op.name ? new RegExp(`\\b${escapeRx(op.name)}\\b`, 'i') : null;
+      if (idPat.test(fullText) || (namePat && namePat.test(fullText))) {
+        if (!matchedOps.has(op.id)) {
+          matchedOps.add(op.id);
+          shocks.push({ type: 'ABSENT', operatorId: op.id });
+        }
       }
     }
   }

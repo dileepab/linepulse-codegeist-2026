@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { invoke, view } from '@forge/bridge';
+import CustomStyleDialog from './CustomStyleDialog';
 import DagFlowGraph from './DagFlowGraph';
 import { formatMoney, riskBadgeClass } from './formatUtils';
 import GlossaryDialog from './GlossaryDialog';
@@ -27,7 +28,41 @@ function App() {
   const [smvDrafts, setSmvDrafts] = useState({});
   const [poQtyDraft, setPoQtyDraft] = useState('');
   const [poCutoffDraft, setPoCutoffDraft] = useState('');
+  const [spareCode, setSpareCode] = useState('OL2N');
   const glossaryRef = useRef(null);
+  const customStyleRef = useRef(null);
+
+  const openModalDialog = (dialogRef) => {
+    const dlg = dialogRef.current;
+    if (!dlg) return;
+    if (typeof dlg.showModal === 'function') {
+      if (!dlg.open) dlg.showModal();
+    } else {
+      dlg.setAttribute('open', '');
+    }
+    window.scrollTo?.({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleCreateCustomStyle = async (payload) => {
+    setBusy(true);
+    setError('');
+    setActionNotice('');
+    try {
+      const res = await invoke('createCustomStyle', payload);
+      if (res && res.actionNotice) {
+        setActionNotice(res.actionNotice);
+      }
+      setData(res);
+      syncDraftsFromPayload(res);
+      return { ok: true };
+    } catch (err) {
+      const msg = err && err.message ? err.message : String(err);
+      setError(msg);
+      return { ok: false, error: msg };
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const syncDraftsFromPayload = (payload) => {
     const nextSmvs = {};
@@ -291,7 +326,7 @@ function App() {
           <button
             type="button"
             className="lp-btn"
-            onClick={() => glossaryRef.current?.showModal()}
+            onClick={() => openModalDialog(glossaryRef)}
             aria-haspopup="dialog"
           >
             ⓘ What does this mean?
@@ -316,6 +351,28 @@ function App() {
             {fp.shortLabel}
           </button>
         ))}
+        {lines
+          .filter((l) => l.id.startsWith('line-custom-'))
+          .map((cl) => (
+            <button
+              key={cl.id}
+              type="button"
+              disabled={busy}
+              className={`lp-preset-pill ${activeLineId === cl.id ? 'active' : ''}`}
+              onClick={() => callAction('selectLine', { lineId: cl.id })}
+            >
+              {cl.name}
+            </button>
+          ))}
+        <button
+          type="button"
+          className="lp-btn lp-btn-primary"
+          disabled={busy}
+          onClick={() => openModalDialog(customStyleRef)}
+          aria-haspopup="dialog"
+        >
+          + Custom GSD Style
+        </button>
         <div style={{ marginLeft: 'auto', display: 'flex', gap: '6px' }}>
           <button
             type="button"
@@ -628,6 +685,10 @@ function App() {
               naiveFix={effectiveNaive}
               plan={plan}
               shocks={shocks}
+              busy={busy}
+              onRemoveSpareMachine={(machineId) =>
+                callAction('removeSpareMachine', { lineId: activeLineId, machineId })
+              }
             />
           ) : (
             <DagFlowGraph
@@ -811,6 +872,38 @@ function App() {
                     </button>
                   ))}
                 </div>
+
+                <div className="lp-kpi-label" style={{ marginTop: '8px' }}>
+                  Add Standby Spare Machine
+                </div>
+                <div className="lp-spare-bar">
+                  <select
+                    className="lp-select"
+                    value={spareCode}
+                    disabled={busy}
+                    onChange={(e) => setSpareCode(e.target.value)}
+                  >
+                    {['OL2N', 'OL1N', 'FLFB', 'DNFC', 'ZZAG', 'SNLS', 'DNLS', 'BTMC', 'MANU', 'QC'].map((code) => (
+                      <option key={code} value={code}>
+                        {code}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    className="lp-btn"
+                    disabled={busy}
+                    onClick={() =>
+                      callAction('addSpareMachine', {
+                        lineId: activeLineId,
+                        machineCode: spareCode,
+                        count: 1,
+                      })
+                    }
+                  >
+                    + Add Spare Machine
+                  </button>
+                </div>
               </div>
 
               {/* STEP 3: RECOMMENDED REBALANCE PLAN */}
@@ -878,6 +971,12 @@ function App() {
         </>
       )}
       <GlossaryDialog ref={glossaryRef} />
+      <CustomStyleDialog
+        ref={customStyleRef}
+        busy={busy}
+        defaultCutoffDate={po.cutoffDate}
+        onCreate={handleCreateCustomStyle}
+      />
     </div>
   );
 }
