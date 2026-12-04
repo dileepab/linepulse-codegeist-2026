@@ -69,6 +69,12 @@ export default function ULineLayout({
       }
     }
     const operatorById = new Map(lineView.operators.map((o) => [o.id, o]));
+    const simPiecesByStationKey = new Map();
+    for (const st of simData?.stations || []) {
+      simPiecesByStationKey.set(`${st.operatorId}::${st.operationId}::${st.machineId}`, st.pieces);
+    }
+    const ROTATION_CYCLE_MIN = 10;
+    const wipCap = lineView.wipCap || 20;
 
     // Track all active assignments per operator so we can show Couple O:P walking links
     const opsByOperator = new Map();
@@ -198,12 +204,58 @@ export default function ULineLayout({
           shareText = pct < 100 ? ` (${pct}%)` : '';
           inspectorShareText = `${pct}%`;
         }
+
+        const computeBatchPcs = (entry) => {
+          const opInfo = opById.get(entry.operationId);
+          const skill = opObj?.skills?.[opInfo?.machineType] ?? 1;
+          const mins = (entry.share ?? 1) * ROTATION_CYCLE_MIN;
+          const rawPcs = Math.max(1, Math.round((mins * skill) / (opInfo?.smvMin || 0.5)));
+          return {
+            pcs: Math.min(wipCap, rawPcs),
+            mins: Number(mins.toFixed(1)),
+            seq: opInfo?.displaySeq ?? '?',
+            shiftPcs:
+              simPiecesByStationKey.get(
+                `${operatorId}::${entry.operationId}::${entry.machineId}`
+              ) ?? 0,
+          };
+        };
+
+        const isMultiOpOperator = allForOp.length > 1;
+        let cardBatchLabel = '';
+        let rotationSummary = '';
+        if (isMultiOpOperator) {
+          const localBatches = sortedEntries.map(computeBatchPcs);
+          cardBatchLabel =
+            localBatches.length > 1
+              ? `Sew ~${localBatches.map((b) => b.pcs).join('+')} pcs → switch`
+              : `Sew ~${localBatches[0].pcs} pcs → switch`;
+
+          const sortedAll = [...allForOp].sort((x, y) => x.seq - y.seq);
+          const allSteps = sortedAll.map((step) => {
+            const b = computeBatchPcs(step);
+            return `~${b.pcs} pcs @ SQ ${b.seq} (${b.mins}m, ${b.shiftPcs} pcs/shift)`;
+          });
+          rotationSummary = `${opObj ? opObj.name : operatorId}: ${allSteps.join(' → ')} → repeat`;
+        } else {
+          const soloShiftPcs =
+            simPiecesByStationKey.get(
+              `${operatorId}::${sortedEntries[0].operationId}::${sortedEntries[0].machineId}`
+            ) ?? 0;
+          if (soloShiftPcs > 0) {
+            cardBatchLabel = `${soloShiftPcs} pcs/shift`;
+          }
+        }
+
         return {
           operatorId,
           operatorName: opObj ? opObj.name : operatorId,
           shareText,
           inspectorShareText,
           isCoupled: otherMachineSeqs.length > 0,
+          isMultiOpOperator,
+          cardBatchLabel,
+          rotationSummary,
           walkTargetLabel: otherMachineSeqs.join(', '),
         };
       });
@@ -275,7 +327,7 @@ export default function ULineLayout({
       machineSummary: Array.from(counts.values()),
       seatMap: byId,
     };
-  }, [activeLine, lineView, absentSet, downSet, bottleneckId, capObjMap]);
+  }, [activeLine, lineView, absentSet, downSet, bottleneckId, capObjMap, simData]);
 
   const inspectedSeat =
     (selectedMachineId && seatMap.get(selectedMachineId)) ||
@@ -326,6 +378,14 @@ export default function ULineLayout({
             {b.isCoupled && (
               <span className="lp-uline-couple" title={`Coupled with ${b.walkTargetLabel}`}>
                 ↔ {b.walkTargetLabel}
+              </span>
+            )}
+            {b.cardBatchLabel && (
+              <span
+                className={`lp-uline-batch ${b.isMultiOpOperator ? 'coupled' : ''}`}
+                title={b.rotationSummary || b.cardBatchLabel}
+              >
+                {b.cardBatchLabel}
               </span>
             )}
           </div>
@@ -467,6 +527,15 @@ export default function ULineLayout({
                       )
                       .join(', ')}
               </strong>
+              {inspectedSeat.operatorBadges.some((b) => b.rotationSummary) && (
+                <div className="lp-kpi-sub" style={{ marginTop: '4px', color: '#403294' }}>
+                  <strong>Couple O:P Bundle Switch Rule (10-min cycle):</strong>{' '}
+                  {inspectedSeat.operatorBadges
+                    .filter((b) => b.rotationSummary)
+                    .map((b) => b.rotationSummary)
+                    .join(' | ')}
+                </div>
+              )}
             </>
           ) : (
             <span>· Spare standby machine available for breakdown swap or Couple O:P</span>
