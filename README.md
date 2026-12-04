@@ -1,9 +1,9 @@
 # LinePulse — Apparel Execution Twin for Atlassian Jira & Rovo
 
-[![CI — 66 Vitest Specs & UI Build](https://github.com/dileepab/linepulse-codegeist-2026/actions/workflows/ci.yml/badge.svg)](https://github.com/dileepab/linepulse-codegeist-2026/actions/workflows/ci.yml)
 ![Atlassian Forge](https://img.shields.io/badge/Atlassian_Forge-nodejs24.x-0052CC?logo=atlassian&logoColor=white)
 ![Runs on Atlassian](https://img.shields.io/badge/Runs_on_Atlassian-100%25_Zero_Egress-00875A)
-![Tests](https://img.shields.io/badge/Vitest-66_Passing-36B37E)
+![Tests](https://img.shields.io/badge/Vitest-66%2F66_Passing-36B37E?logo=vitest&logoColor=white)
+![TypeScript](https://img.shields.io/badge/TypeScript-Strict_Checked-3178C6?logo=typescript&logoColor=white)
 ![Category](https://img.shields.io/badge/Codegeist_2026-Specialized_Industries-2684FF)
 
 ![LinePulse — Apparel Execution Twin Overview](docs/linepulse-hero.svg)
