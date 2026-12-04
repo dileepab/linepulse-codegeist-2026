@@ -85,17 +85,46 @@ export default function ULineLayout({
     }
 
     const assignsByMachine = new Map();
-    const absentAssignsByMachine = new Map();
+    const coveredOpIds = new Set();
     for (const a of lineView.assignments) {
       if (absentSet.has(a.operatorId)) {
-        const absList = absentAssignsByMachine.get(a.machineId) || [];
-        absList.push(a);
-        absentAssignsByMachine.set(a.machineId, absList);
         continue;
       }
       const list = assignsByMachine.get(a.machineId) || [];
       list.push(a);
       assignsByMachine.set(a.machineId, list);
+      coveredOpIds.add(a.operationId);
+    }
+
+    // Ensure EVERY unstaffed operation (in Baseline, Naive Swap where REMOVE_ABSENT stripped
+    // assignments, or unstaffed states) stays anchored to its floor machine in red instead of
+    // vanishing into the Standby / Spare Machine Pool!
+    const unstaffedByMachine = new Map();
+    for (const op of lineView.style.operations) {
+      if (coveredOpIds.has(op.id)) continue;
+      const origAssign =
+        lineView.assignments.find(
+          (a) => a.operationId === op.id && !assignsByMachine.has(a.machineId)
+        ) ||
+        activeLine.assignments.find(
+          (a) => a.operationId === op.id && !assignsByMachine.has(a.machineId)
+        );
+      let hostMachineId = origAssign ? origAssign.machineId : null;
+      if (!hostMachineId) {
+        const candidateMachine = lineView.machines.find(
+          (m) => m.type === op.machineType && !assignsByMachine.has(m.id)
+        );
+        hostMachineId = candidateMachine ? candidateMachine.id : null;
+      }
+      if (hostMachineId) {
+        const uList = unstaffedByMachine.get(hostMachineId) || [];
+        uList.push({
+          operationId: op.id,
+          operatorId: origAssign ? origAssign.operatorId : null,
+          machineId: hostMachineId,
+        });
+        unstaffedByMachine.set(hostMachineId, uList);
+      }
     }
 
     const dedupeSortOps = (rawAssigns) => {
@@ -113,15 +142,18 @@ export default function ULineLayout({
 
     const seats = lineView.machines.map((m, rawIdx) => {
       const mAssigns = assignsByMachine.get(m.id) || [];
-      const mAbsentAssigns = mAssigns.length === 0 ? absentAssignsByMachine.get(m.id) || [] : [];
+      const mAbsentAssigns = mAssigns.length === 0 ? unstaffedByMachine.get(m.id) || [] : [];
       const isDown = downSet.has(m.id);
       const ops = dedupeSortOps(mAssigns.length > 0 ? mAssigns : mAbsentAssigns);
       const absentNames = Array.from(
         new Set(
-          mAbsentAssigns.map((a) => {
-            const o = operatorById.get(a.operatorId);
-            return o ? o.name : a.operatorId;
-          })
+          mAbsentAssigns
+            .map((a) => {
+              if (!a.operatorId) return null;
+              const o = operatorById.get(a.operatorId);
+              return o ? o.name : a.operatorId;
+            })
+            .filter(Boolean)
         )
       );
       const isUnstaffedAbsent = mAssigns.length === 0 && mAbsentAssigns.length > 0;
@@ -251,7 +283,9 @@ export default function ULineLayout({
         ))}
         {seat.isUnstaffedAbsent && (
           <div className="lp-uline-absent-lbl">
-            Absent: {seat.absentNames.join(', ')}
+            {seat.absentNames.length > 0
+              ? `Absent: ${seat.absentNames.join(', ')}`
+              : 'Unstaffed (0 pcs/h)'}
           </div>
         )}
         {seat.operatorBadges.map((b, idx) => (
@@ -392,7 +426,9 @@ export default function ULineLayout({
               · Operator(s):{' '}
               <strong>
                 {inspectedSeat.isUnstaffedAbsent
-                  ? `Absent (${inspectedSeat.absentNames.join(', ')}) — Unstaffed 0 pcs/h`
+                  ? inspectedSeat.absentNames.length > 0
+                    ? `Absent (${inspectedSeat.absentNames.join(', ')}) — Unstaffed 0 pcs/h`
+                    : 'Unstaffed — 0 pcs/h'
                   : inspectedSeat.operatorBadges
                       .map(
                         (b) =>

@@ -59,4 +59,21 @@ describe('storage relative PO cutoff healing', () => {
     expect(updatedBra.name).toContain('GSD-BRA-01');
     expect(migrated.po.id).toBe('PO-BRA-01');
   });
+
+  it('auto-heals preset lines previously saved with missing operation assignments while keeping extra spares', async () => {
+    const corrupted = createInitialPlantState('GP', '2026-12-04');
+    const bodyLine = corrupted.lines.find((l) => l.id === 'line-gsd-body')!;
+    bodyLine.assignments = bodyLine.assignments.filter(
+      (a) => a.operationId !== 'bo-12' && a.operationId !== 'bo-13'
+    );
+    bodyLine.machines.push({ id: 'bo-M-OL-09', type: 'OVERLOCK', machineCode: 'OL2N' });
+    kvsStore.set('linepulse:plant-state:v1', corrupted);
+
+    const healed = await loadPlantState('2026-12-04');
+    const updatedBody = healed.lines.find((l) => l.id === 'line-gsd-body')!;
+    const assignedOps = new Set(updatedBody.assignments.map((a) => a.operationId));
+    expect(assignedOps.has('bo-12')).toBe(true);
+    expect(assignedOps.has('bo-13')).toBe(true);
+    expect(updatedBody.machines.some((m) => m.id === 'bo-M-OL-09')).toBe(true);
+  });
 });
