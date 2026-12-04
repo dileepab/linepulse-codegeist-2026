@@ -195,11 +195,23 @@ export async function loadPlantState(
     let dirty = false;
     const presetById = new Map(PLANT_PRESET.lines.map((l) => [l.id, l]));
     existing.lines = existing.lines.map((l) => {
-      if (l.id.startsWith('line-gsd-')) {
-        const replacement = presetById.get(l.id);
-        if (replacement && l.style?.styleId !== replacement.style.styleId) {
+      const replacement = presetById.get(l.id);
+      if (replacement) {
+        if (l.style?.styleId !== replacement.style.styleId) {
           dirty = true;
           return cloneJson(replacement);
+        }
+        // Auto-heal any preset line previously saved with unstaffed (0-assignment) operations
+        const assignedOps = new Set((l.assignments ?? []).map((a) => a.operationId));
+        const hasMissingOp = (l.style?.operations ?? []).some((op) => !assignedOps.has(op.id));
+        if (hasMissingOp) {
+          const presetMachineIds = new Set(replacement.machines.map((m) => m.id));
+          const extraMachines = (l.machines ?? []).filter((m) => !presetMachineIds.has(m.id));
+          dirty = true;
+          return {
+            ...cloneJson(replacement),
+            machines: [...cloneJson(replacement.machines), ...cloneJson(extraMachines)],
+          };
         }
       }
       return l;
