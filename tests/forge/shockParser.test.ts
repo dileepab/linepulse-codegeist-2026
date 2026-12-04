@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { DEMO_PO, DEMO_SHOCKS, LINE_A, PLANT_PRESET } from '../../src/domain';
+import {
+  DEMO_PO,
+  DEMO_SHOCKS,
+  LINE_A,
+  PLANT_PRESET,
+  buildCustomGsdLine,
+} from '../../src/domain';
 import { computeAlertHash, extractAdfText, parseJiraIssueToShocks } from '../../src/forge/shockParser';
 
 describe('shockParser', () => {
@@ -60,5 +66,41 @@ describe('shockParser', () => {
     const h2 = computeAlertHash(LINE_A, [...DEMO_SHOCKS], { ...DEMO_PO });
     expect(h1).toBe(h2);
     expect(extractAdfText('plain text')).toBe('plain text');
+  });
+
+  it('matches operator display names (e.g. Body-Op-01) and custom GSD line names + machine aliases', () => {
+    const parsedPreset = parseJiraIssueToShocks(
+      {
+        summary: '[ABSENT] Body-Op-01 on line-gsd-body + [BREAKDOWN] bo-M-OL-06 down',
+      },
+      PLANT_PRESET.lines
+    );
+    expect(parsedPreset.lineId).toBe('line-gsd-body');
+    expect(parsedPreset.shocks).toEqual([
+      { type: 'MACHINE_DOWN', machineId: 'bo-M-OL-06' },
+      { type: 'ABSENT', operatorId: 'bo-op-01' },
+    ]);
+
+    const customLine = buildCustomGsdLine({
+      styleName: 'Export Polo Shirt',
+      styleCode: 'GSD-POLO-01',
+      manpower: 3,
+      operations: [
+        { name: 'Shoulder join', machineCode: 'OL2N', smvMin: 0.35 },
+        { name: 'Attach collar', machineCode: 'SNLS', smvMin: 0.55 },
+        { name: 'Check & pack', machineCode: 'QC', smvMin: 0.4 },
+      ],
+    });
+    const parsedCustom = parseJiraIssueToShocks(
+      {
+        summary: '[BREAKDOWN] Overlock #1 down + [ABSENT] GSDPOL-Op-02 on Export Polo Shirt',
+      },
+      [...PLANT_PRESET.lines, customLine]
+    );
+    expect(parsedCustom.lineId).toBe(customLine.id);
+    expect(parsedCustom.shocks).toEqual([
+      { type: 'MACHINE_DOWN', machineId: customLine.machines.find((m) => m.type === 'OVERLOCK')!.id },
+      { type: 'ABSENT', operatorId: customLine.operators[1]!.id },
+    ]);
   });
 });

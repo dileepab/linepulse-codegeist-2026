@@ -3,16 +3,11 @@ import { GLOSSARY_BY_KEY } from './glossary';
 
 let tipSeq = 0;
 
-const SUPPORTS_ANCHOR =
-  typeof CSS !== 'undefined' &&
-  typeof CSS.supports === 'function' &&
-  CSS.supports('position-area: block-end');
-
 function positionFallback(trigger, tip) {
   if (!trigger || !tip) return;
   const tr = trigger.getBoundingClientRect();
-  const vw = window.innerWidth;
-  const vh = window.innerHeight;
+  const vw = window.innerWidth || document.documentElement.clientWidth || 1024;
+  const vh = window.innerHeight || document.documentElement.clientHeight || 768;
   const gap = 6;
   const pad = 8;
 
@@ -40,8 +35,8 @@ function positionFallback(trigger, tip) {
 }
 
 /**
- * Accessible inline ⓘ toggletip powered by native Popover (`popover="hint"` + `interestfor`
- * + click/Enter/Space `popovertarget` + Esc light-dismiss).
+ * Accessible inline ⓘ toggletip powered by native Popover (`popover="auto"` + `interestfor`
+ * + click/Enter/Space `popovertarget` + Esc light-dismiss), with resilient fixed positioning.
  */
 export default function InfoTip({ term, label }) {
   const entry = GLOSSARY_BY_KEY[term];
@@ -52,6 +47,8 @@ export default function InfoTip({ term, label }) {
   }
 
   const [open, setOpen] = useState(false);
+  const [fallbackOpen, setFallbackOpen] = useState(false);
+  const wrapRef = useRef(null);
   const btnRef = useRef(null);
   const tipRef = useRef(null);
 
@@ -62,7 +59,7 @@ export default function InfoTip({ term, label }) {
     const onToggle = (e) => {
       const isOpen = e.newState === 'open';
       setOpen(isOpen);
-      if (isOpen && !SUPPORTS_ANCHOR) {
+      if (isOpen) {
         requestAnimationFrame(() => positionFallback(btnRef.current, tip));
       }
     };
@@ -71,26 +68,57 @@ export default function InfoTip({ term, label }) {
     return () => tip.removeEventListener('toggle', onToggle);
   }, []);
 
+  useEffect(() => {
+    if (!fallbackOpen) return undefined;
+    requestAnimationFrame(() => positionFallback(btnRef.current, tipRef.current));
+
+    const onDocClick = (e) => {
+      if (wrapRef.current && !wrapRef.current.contains(e.target)) {
+        setFallbackOpen(false);
+      }
+    };
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        setFallbackOpen(false);
+        btnRef.current?.focus();
+      }
+    };
+    document.addEventListener('click', onDocClick);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('click', onDocClick);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [fallbackOpen]);
+
   if (!entry) {
     return null;
   }
 
   const tipId = idRef.current;
-  const anchorName = `--${tipId}-anchor`;
   const ariaLabel = label || `Explain ${entry.term}`;
+  const isExpanded = open || fallbackOpen;
+
+  const handleFallbackClick = () => {
+    const tip = tipRef.current;
+    if (tip && typeof tip.togglePopover === 'function') {
+      return;
+    }
+    setFallbackOpen((prev) => !prev);
+  };
 
   return (
-    <span className="lp-infotip-wrap">
+    <span ref={wrapRef} className="lp-infotip-wrap">
       <button
         ref={btnRef}
         type="button"
         className="lp-infotip-btn"
-        style={SUPPORTS_ANCHOR ? { anchorName } : undefined}
         aria-label={ariaLabel}
-        aria-expanded={open ? 'true' : 'false'}
+        aria-expanded={isExpanded ? 'true' : 'false'}
         popovertarget={tipId}
-        popovertargetaction="show"
+        popovertargetaction="toggle"
         interestfor={tipId}
+        onClick={handleFallbackClick}
       >
         <span aria-hidden="true">i</span>
       </button>
@@ -98,10 +126,9 @@ export default function InfoTip({ term, label }) {
         ref={tipRef}
         id={tipId}
         role="tooltip"
-        popover="hint"
+        popover="auto"
         data-lp-infotip=""
-        className="lp-infotip"
-        style={SUPPORTS_ANCHOR ? { positionAnchor: anchorName } : undefined}
+        className={`lp-infotip ${fallbackOpen ? 'lp-infotip-fallback-open' : ''}`}
       >
         <strong className="lp-infotip-title">{entry.term}</strong>
         <span className="lp-infotip-body">{entry.short}</span>

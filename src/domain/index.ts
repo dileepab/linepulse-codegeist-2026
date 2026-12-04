@@ -6,3 +6,4 @@ export * from './balancer';
 export * from './economics';
 export * from './poRisk';
 export * from './presets';
+export * from './customStyle';
