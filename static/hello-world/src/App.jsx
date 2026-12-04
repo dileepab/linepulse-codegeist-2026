@@ -916,7 +916,7 @@ function App() {
                   </span>
                   <button
                     className="lp-btn lp-btn-success"
-                    disabled={busy || plan.moves.length === 0}
+                    disabled={busy || plan.moves.length === 0 || plan.after.sim.outputPerHour <= 0}
                     onClick={() => callAction('applyRebalance')}
                   >
                     Apply Rebalance

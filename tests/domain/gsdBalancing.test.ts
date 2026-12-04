@@ -188,4 +188,16 @@ describe('GSD real apparel line presets & Couple O:P job-sharing', () => {
     expect(plan.moves.some((m) => m.kind === 'COUPLE' && m.toMachineId === 'M-BT-01')).toBe(true);
     expect(plan.after.sim.outputPerHour).toBeGreaterThan(105);
   });
+
+  it('rescues GSD-BODY-01 when coupled multi-op operators (bo-op-04 + bo-op-13) leave multiple 0-capacity stations simultaneously', () => {
+    const shocks = [
+      { type: 'ABSENT' as const, operatorId: 'bo-op-04' },
+      { type: 'ABSENT' as const, operatorId: 'bo-op-13' },
+      { type: 'MACHINE_DOWN' as const, machineId: 'bo-M-OL-06' },
+    ];
+    const plan = rebalance(LINE_GSD_BODY, shocks);
+    expect(plan.before.sim.outputPerHour).toBe(0);
+    expect(plan.after.sim.unstaffedOperationIds).toEqual([]);
+    expect(plan.after.sim.outputPerHour).toBeGreaterThan(60);
+  });
 });
