@@ -1,8 +1,8 @@
 {
   "name": "linepulse",
-  "title": "Global full page custom UI",
-  "description": "LinePulse — apparel line-balancing execution twin on Atlassian Forge",
-  "link": "https://developer.atlassian.com/platform/forge/manifest-reference/modules/global-full-page/",
+  "title": "LinePulse — Apparel Execution Twin",
+  "description": "Deterministic Apparel Sewing-Line Execution Twin on Atlassian Forge (Jira + Rovo Agent + MCP) — Codegeist 2026",
+  "link": "https://github.com/dileepab/linepulse-codegeist-2026",
   "version": "1.2.6",
   "main": "index.js",
   "license": "MIT",
@@ -10,7 +10,8 @@
   "scripts": {
     "test": "vitest run",
     "test:watch": "vitest",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "ui:build": "npm --prefix static/hello-world run build"
   },
   "devDependencies": {
     "eslint": "^8.56.0",

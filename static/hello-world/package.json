@@ -1,7 +1,7 @@
 {
-  "name": "global-full-page-custom-ui-static",
-  "title": "Global full page custom UI static",
-  "description": "Template for Global full page for custom UI static",
+  "name": "linepulse-custom-ui",
+  "title": "LinePulse Command Center & Issue Twin UI",
+  "description": "Forge Custom UI for LinePulse GSD sewing-line simulator, U-Line layout, Operator Skill Matrix & Shift Handover",
   "link": "https://developer.atlassian.com/platform/forge/manifest-reference/modules/confluence-full-page/",
   "version": "0.2.26-next.4",
   "private": true,
