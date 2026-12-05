@@ -44,14 +44,14 @@ const FloorSheetDialog = forwardRef(function FloorSheetDialog({ data }, ref) {
     opSeqsByWorker.set(a.operatorId, list);
   }
 
-  const capByOp = new Map((plan.after.capacity || []).map((c) => [c.operationId, c]));
+  const capMap = (plan.after.capacity && plan.after.capacity.perOperation) || {};
 
   const sheetRows = ops.map((op, idx) => {
     const sq = op.seqNo ?? idx + 1;
     const assigns = afterLine.assignments.filter((a) => a.operationId === op.id);
     const actWp = new Set(assigns.map((a) => a.machineId)).size;
     const calcWp = gsd && gsd.balancingTimeMin > 0 ? op.smvMin / gsd.balancingTimeMin : 0;
-    const cap = capByOp.get(op.id);
+    const cap = capMap[op.id];
 
     const workerLabels = assigns.map((a) => {
       const wName = opNameById.get(a.operatorId) || a.operatorId;
@@ -74,7 +74,7 @@ const FloorSheetDialog = forwardRef(function FloorSheetDialog({ data }, ref) {
       smv: op.smvMin,
       calcWp,
       actWp,
-      capPerHour: cap ? cap.capacityPerHour : 0,
+      capPerHour: cap && Number.isFinite(cap.piecesPerHour) ? cap.piecesPerHour : 0,
       workersText: workerLabels.length > 0 ? workerLabels.join(' + ') : 'UNSTAFFED',
     };
   });
@@ -310,6 +310,38 @@ const FloorSheetDialog = forwardRef(function FloorSheetDialog({ data }, ref) {
             ))}
           </div>
         )}
+
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(4, 1fr)',
+            gap: '12px',
+            marginTop: '16px',
+            paddingTop: '10px',
+            borderTop: '1px solid #c1c7d0',
+            fontSize: '10px',
+            color: '#42526e',
+          }}
+        >
+          <div>
+            <strong>INDUSTRIAL ENGINEER (IE):</strong>
+            <div style={{ marginTop: '14px', borderBottom: '1px solid #8993a4' }} />
+          </div>
+          <div>
+            <strong>LINE SUPERVISOR SIGN-OFF:</strong>
+            <div style={{ marginTop: '14px', borderBottom: '1px solid #8993a4' }} />
+          </div>
+          <div>
+            <strong>IN-LINE QC VERIFIED:</strong>
+            <div style={{ marginTop: '14px', borderBottom: '1px solid #8993a4' }} />
+          </div>
+          <div>
+            <strong>SHIFT / DATE STAMP:</strong>
+            <div style={{ marginTop: '4px', fontWeight: 700, color: '#091e42' }}>
+              {new Date().toISOString().slice(0, 10)} · {afterLine.shiftMinutes}m Shift
+            </div>
+          </div>
+        </div>
       </div>
     </dialog>
   );
