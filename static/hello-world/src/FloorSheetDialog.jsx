@@ -684,7 +684,7 @@ const FloorSheetDialog = forwardRef(function FloorSheetDialog({ data }, ref) {
         {/* Top Industrial Brand Bar (100% Anonymized) */}
         <div className="lp-gsd-brandbar">
           <span>LINEPULSE APPAREL EXECUTION TWIN · INDUSTRIAL ENGINEERING SHEET</span>
-          <span>{editionLabel} · PO {po.id} ({viewPoRisk.status})</span>
+          <span>{editionLabel} · {po.id} ({viewPoRisk.status})</span>
         </div>
 
         {/* 3-Column GSD Header Block */}
@@ -859,8 +859,8 @@ const FloorSheetDialog = forwardRef(function FloorSheetDialog({ data }, ref) {
               </thead>
               <tbody>
                 {(viewGsd?.targetRows || []).map((tr) => (
-                  <tr key={tr.operators}>
-                    <td className="lp-gsd-num"><strong>{tr.operators}</strong></td>
+                  <tr key={tr.manpower}>
+                    <td className="lp-gsd-num"><strong>{tr.manpower}</strong></td>
                     <td className="lp-gsd-num">{tr.pct120}</td>
                     <td className="lp-gsd-num lp-gsd-target-100">{tr.pct100}</td>
                     <td className="lp-gsd-num">{tr.pct80}</td>
