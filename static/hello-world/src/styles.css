@@ -1028,10 +1028,11 @@ dialog.lp-floorsheet-modal {
   background: #172b4d;
   color: #ffffff;
   padding: 5px 10px;
-  font-size: 10.5px;
+  font-size: 10px;
   font-weight: 800;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.03em;
   text-transform: uppercase;
+  white-space: nowrap;
   border-radius: 4px 4px 0 0;
   -webkit-print-color-adjust: exact;
   print-color-adjust: exact;
@@ -1039,24 +1040,24 @@ dialog.lp-floorsheet-modal {
 
 .lp-gsd-hdr-grid {
   display: grid;
-  grid-template-columns: 1.15fr 1.1fr 1.15fr;
+  grid-template-columns: 1.2fr 0.95fr 1.15fr;
   border: 1.5px solid #172b4d;
   border-top: none;
-  margin-bottom: 8px;
+  margin-bottom: 6px;
   background: #ffffff;
 }
 
-@media (max-width: 780px) {
+@media screen and (max-width: 680px) {
   .lp-gsd-hdr-grid {
     grid-template-columns: 1fr;
   }
 }
 
 .lp-gsd-hdr-col {
-  padding: 6px 9px;
+  padding: 5px 8px;
   border-right: 1px solid #172b4d;
-  font-size: 10.5px;
-  line-height: 1.4;
+  font-size: 10px;
+  line-height: 1.35;
 }
 
 .lp-gsd-hdr-col:last-child {
@@ -1072,10 +1073,10 @@ dialog.lp-floorsheet-modal {
 }
 
 .lp-gsd-hdr-title {
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 900;
   text-decoration: underline;
-  letter-spacing: 0.03em;
+  letter-spacing: 0.02em;
   color: #091e42;
 }
 
@@ -1087,6 +1088,10 @@ dialog.lp-floorsheet-modal {
   padding: 1.5px 0;
 }
 
+.lp-gsd-kv-row > strong {
+  white-space: nowrap;
+}
+
 .lp-gsd-kv-row:last-child {
   border-bottom: none;
 }
@@ -1095,13 +1100,13 @@ dialog.lp-floorsheet-modal {
   width: 100%;
   border-collapse: collapse;
   border: 1.5px solid #172b4d;
-  font-size: 10.5px;
+  font-size: 10px;
 }
 
 .lp-gsd-ob-table th,
 .lp-gsd-ob-table td {
   border: 1px solid #42526e;
-  padding: 3.5px 5px;
+  padding: 3px 5px;
   vertical-align: middle;
 }
 
@@ -1109,8 +1114,8 @@ dialog.lp-floorsheet-modal {
   background: #c1c7d0;
   color: #091e42;
   font-weight: 800;
-  text-align: center;
-  font-size: 9.5px;
+  text-align: center !important;
+  font-size: 9px;
   text-transform: uppercase;
   -webkit-print-color-adjust: exact;
   print-color-adjust: exact;
@@ -1119,26 +1124,28 @@ dialog.lp-floorsheet-modal {
 .lp-gsd-ob-table tfoot td {
   background: #ebecf0;
   font-weight: 900;
-  font-size: 10.5px;
+  font-size: 10px;
   border-top: 1.5px solid #172b4d;
   -webkit-print-color-adjust: exact;
   print-color-adjust: exact;
 }
 
 .lp-gsd-num {
-  text-align: center;
+  text-align: center !important;
   font-variant-numeric: tabular-nums;
 }
 
 .lp-gsd-mid-band {
   display: grid;
-  grid-template-columns: 1.05fr 1.65fr 1.05fr;
-  gap: 8px;
-  margin-top: 8px;
+  grid-template-columns: 0.98fr 1.62fr 0.98fr;
+  gap: 6px;
+  margin-top: 6px;
   align-items: stretch;
+  break-inside: avoid;
+  page-break-inside: avoid;
 }
 
-@media (max-width: 820px) {
+@media screen and (max-width: 680px) {
   .lp-gsd-mid-band {
     grid-template-columns: 1fr;
   }
@@ -1147,15 +1154,15 @@ dialog.lp-floorsheet-modal {
 .lp-gsd-panel {
   border: 1.2px solid #172b4d;
   background: #ffffff;
-  font-size: 10px;
+  font-size: 9.5px;
 }
 
 .lp-gsd-panel-hd {
   background: #dfe1e6;
   border-bottom: 1px solid #172b4d;
-  padding: 3px 7px;
+  padding: 2.5px 6px;
   font-weight: 900;
-  font-size: 9.8px;
+  font-size: 9.2px;
   text-decoration: underline;
   text-transform: uppercase;
   -webkit-print-color-adjust: exact;
@@ -1165,13 +1172,13 @@ dialog.lp-floorsheet-modal {
 .lp-gsd-mini-tbl {
   width: 100%;
   border-collapse: collapse;
-  font-size: 9.8px;
+  font-size: 9.2px;
 }
 
 .lp-gsd-mini-tbl th,
 .lp-gsd-mini-tbl td {
   border: 1px solid #7a869a;
-  padding: 2.5px 6px;
+  padding: 2px 5px;
 }
 
 .lp-gsd-target-100 {
@@ -1184,19 +1191,21 @@ dialog.lp-floorsheet-modal {
 
 .lp-gsd-layout-band {
   display: grid;
-  grid-template-columns: 230px 1fr;
+  grid-template-columns: auto 1fr;
   gap: 14px;
-  margin-top: 8px;
-  padding: 8px 10px;
+  margin-top: 6px;
+  padding: 7px 10px;
   border: 1.2px solid #172b4d;
   background: #fafbfc;
   align-items: start;
   overflow-x: auto;
+  break-inside: avoid;
+  page-break-inside: avoid;
   -webkit-print-color-adjust: exact;
   print-color-adjust: exact;
 }
 
-@media (max-width: 820px) {
+@media screen and (max-width: 680px) {
   .lp-gsd-layout-band {
     grid-template-columns: 1fr;
   }
@@ -1205,39 +1214,68 @@ dialog.lp-floorsheet-modal {
 .lp-gsd-layout-sec-ttl {
   text-align: center;
   font-weight: 900;
-  font-size: 10.5px;
+  font-size: 10px;
   text-decoration: underline;
-  letter-spacing: 0.04em;
-  margin-bottom: 6px;
+  letter-spacing: 0.03em;
+  margin-bottom: 5px;
   color: #091e42;
 }
 
-.lp-gsd-box-strip {
+.lp-gsd-support-col {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.lp-gsd-u-grid {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  column-gap: 6px;
+  align-items: center;
+}
+
+.lp-gsd-u-legs {
   display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  min-width: 0;
+}
+
+.lp-gsd-u-turn {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding-top: 12px;
+}
+
+.lp-gsd-box-strip {
+  display: inline-flex;
   flex-wrap: nowrap;
   align-items: stretch;
+  justify-content: flex-end;
 }
 
 .lp-gsd-wbox-wrap {
   display: flex;
   flex-direction: column;
   align-items: center;
-  min-width: 50px;
-  flex: 1 1 0;
-  max-width: 82px;
+  width: 54px;
+  flex: 0 1 54px;
+  min-width: 36px;
 }
 
 .lp-gsd-wbox-wp {
-  font-size: 9px;
+  font-size: 8.5px;
   font-weight: 700;
   color: #42526e;
-  height: 13px;
-  line-height: 13px;
+  height: 12px;
+  line-height: 12px;
+  text-align: center;
 }
 
 .lp-gsd-wbox {
   width: 100%;
-  min-height: 48px;
+  min-height: 44px;
   border: 1.2px solid #172b4d;
   border-right-width: 0;
   background: #ffffff;
@@ -1245,7 +1283,7 @@ dialog.lp-floorsheet-modal {
   flex-direction: column;
   justify-content: space-between;
   align-items: center;
-  padding: 3px 3px;
+  padding: 2.5px 2px;
   text-align: center;
   -webkit-print-color-adjust: exact;
   print-color-adjust: exact;
@@ -1277,18 +1315,17 @@ dialog.lp-floorsheet-modal {
   background: #ebecf0;
   font-weight: 900;
   justify-content: center;
-  min-width: 48px;
 }
 
 .lp-gsd-wbox-mc {
-  font-size: 9.5px;
+  font-size: 9px;
   font-weight: 900;
   color: #091e42;
-  line-height: 1.15;
+  line-height: 1.1;
 }
 
 .lp-gsd-wbox-op {
-  font-size: 8px;
+  font-size: 7.5px;
   font-weight: 700;
   color: #403294;
   line-height: 1.1;
@@ -1299,44 +1336,50 @@ dialog.lp-floorsheet-modal {
 }
 
 .lp-gsd-wbox-sq {
-  font-size: 10px;
+  font-size: 9.5px;
   font-weight: 900;
   color: #172b4d;
-  line-height: 1.15;
+  line-height: 1.1;
 }
 
 .lp-gsd-flow-arrow {
+  width: 100%;
   display: flex;
   align-items: center;
-  justify-content: center;
-  font-size: 9.5px;
+  justify-content: flex-end;
+  gap: 5px;
+  font-size: 8.8px;
   font-weight: 800;
   color: #172b4d;
-  margin: 3px 0;
-  letter-spacing: 0.02em;
+  margin: 2px 0;
+  white-space: nowrap;
 }
 
-.lp-gsd-turn-row {
-  display: flex;
-  justify-content: flex-end;
-  align-items: center;
-  gap: 6px;
-  margin: 2px 0;
+.lp-gsd-arrow-line {
+  flex: 1 1 auto;
+  height: 1.2px;
+  background: #172b4d;
+  max-width: 340px;
+}
+
+.lp-gsd-mdetails-wrap {
+  margin-top: 6px;
+  break-inside: avoid;
+  page-break-inside: avoid;
 }
 
 .lp-gsd-mdetails-hdr {
   display: flex;
   justify-content: space-between;
   align-items: flex-end;
-  margin-top: 8px;
-  margin-bottom: 3px;
+  margin-bottom: 2px;
 }
 
 .lp-gsd-mdetails-badge {
   border: 1.5px solid #172b4d;
   padding: 2px 14px;
   font-weight: 900;
-  font-size: 10px;
+  font-size: 9.5px;
   text-decoration: underline;
   background: #ebecf0;
   -webkit-print-color-adjust: exact;
@@ -1347,14 +1390,15 @@ dialog.lp-floorsheet-modal {
   width: 100%;
   border-collapse: collapse;
   border: 1.5px solid #172b4d;
-  font-size: 9.5px;
-  text-align: center;
+  font-size: 9px;
+  table-layout: fixed;
 }
 
 .lp-gsd-mdetails-tbl th,
 .lp-gsd-mdetails-tbl td {
   border: 1px solid #172b4d;
-  padding: 3px 4px;
+  padding: 2.5px 3px;
+  text-align: center !important;
 }
 
 .lp-gsd-mdetails-tbl th {
@@ -1373,45 +1417,164 @@ dialog.lp-floorsheet-modal {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   gap: 12px;
-  margin-top: 10px;
-  padding-top: 4px;
-  font-size: 9.5px;
+  margin-top: 8px;
+  padding-top: 3px;
+  font-size: 9px;
   color: #172b4d;
+  break-inside: avoid;
+  page-break-inside: avoid;
 }
 
 @page {
   size: A4 portrait;
-  margin: 6mm;
+  margin: 5mm;
 }
 
 @media print {
-  body * {
-    visibility: hidden;
+  html,
+  body,
+  #root,
+  .lp-root {
+    margin: 0 !important;
+    padding: 0 !important;
+    min-height: 0 !important;
+    height: auto !important;
+    background: #ffffff !important;
+    overflow: visible !important;
   }
-  dialog.lp-floorsheet-modal[open],
-  dialog.lp-floorsheet-modal[open] #lp-printable-floor-sheet,
-  dialog.lp-floorsheet-modal[open] #lp-printable-floor-sheet * {
-    visibility: visible;
+  /* Remove all non-dialog dashboard siblings from layout flow -> eliminates blank trailing pages! */
+  .lp-root > *:not(dialog.lp-floorsheet-modal) {
+    display: none !important;
+  }
+  dialog.lp-floorsheet-modal:not([open]) {
+    display: none !important;
   }
   dialog.lp-floorsheet-modal[open] {
-    position: absolute;
-    inset: 0;
-    margin: 0;
-    width: 100%;
-    max-height: none;
-    border: none;
-    box-shadow: none;
-    overflow: visible;
+    position: static !important;
+    display: block !important;
+    inset: auto !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    width: 100% !important;
+    max-width: none !important;
+    max-height: none !important;
+    border: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    overflow: visible !important;
+  }
+  dialog.lp-floorsheet-modal::backdrop {
+    display: none !important;
   }
   dialog.lp-floorsheet-modal[open] #lp-printable-floor-sheet {
-    padding: 0;
-    overflow: visible;
-    font-size: 9px;
+    padding: 0 !important;
+    overflow: visible !important;
+    font-size: 8.5px;
+  }
+  .lp-gsd-brandbar {
+    padding: 3px 8px;
+    font-size: 8.8px;
+    border-radius: 0;
+  }
+  .lp-gsd-hdr-grid {
+    grid-template-columns: 1.2fr 0.95fr 1.15fr !important;
+    margin-bottom: 4px;
+  }
+  .lp-gsd-hdr-col {
+    padding: 3px 6px;
+    font-size: 8.3px;
+    line-height: 1.25;
+  }
+  .lp-gsd-hdr-title {
+    font-size: 10.5px;
+  }
+  .lp-gsd-ob-table {
+    font-size: 8.2px;
   }
   .lp-gsd-ob-table th,
   .lp-gsd-ob-table td {
-    padding: 2px 4px;
-    font-size: 8.8px;
+    padding: 1.6px 3.5px;
+    line-height: 1.18;
+  }
+  .lp-gsd-ob-table thead th {
+    font-size: 7.6px;
+  }
+  .lp-gsd-ob-table tfoot td {
+    font-size: 8.5px;
+  }
+  .lp-gsd-mid-band {
+    grid-template-columns: 0.98fr 1.62fr 0.98fr !important;
+    gap: 5px;
+    margin-top: 5px;
+  }
+  .lp-gsd-panel,
+  .lp-gsd-mini-tbl {
+    font-size: 7.8px;
+  }
+  .lp-gsd-panel-hd {
+    padding: 1.8px 5px;
+    font-size: 7.8px;
+  }
+  .lp-gsd-mini-tbl th,
+  .lp-gsd-mini-tbl td {
+    padding: 1.5px 4px;
+    line-height: 1.18;
+  }
+  .lp-gsd-layout-band {
+    grid-template-columns: auto 1fr !important;
+    gap: 10px;
+    margin-top: 5px;
+    padding: 5px 7px;
+    overflow: visible !important;
+  }
+  .lp-gsd-layout-sec-ttl {
+    font-size: 8.6px;
+    margin-bottom: 3px;
+  }
+  .lp-gsd-wbox-wrap {
+    width: 42px;
+    flex: 0 1 42px;
+    min-width: 30px;
+  }
+  .lp-gsd-wbox-wp {
+    font-size: 7.2px;
+    height: 10px;
+    line-height: 10px;
+  }
+  .lp-gsd-wbox {
+    min-height: 34px;
+    padding: 1.5px 1px;
+  }
+  .lp-gsd-wbox-mc {
+    font-size: 7.5px;
+  }
+  .lp-gsd-wbox-op {
+    font-size: 6.5px;
+  }
+  .lp-gsd-wbox-sq {
+    font-size: 7.8px;
+  }
+  .lp-gsd-flow-arrow {
+    font-size: 7.5px;
+    margin: 1.5px 0;
+  }
+  .lp-gsd-mdetails-wrap {
+    margin-top: 5px;
+  }
+  .lp-gsd-mdetails-badge {
+    font-size: 8.2px;
+    padding: 1.5px 10px;
+  }
+  .lp-gsd-mdetails-tbl {
+    font-size: 7.8px;
+  }
+  .lp-gsd-mdetails-tbl th,
+  .lp-gsd-mdetails-tbl td {
+    padding: 1.8px 2px;
+  }
+  .lp-gsd-sign-row {
+    margin-top: 5px;
+    font-size: 7.8px;
   }
   .lp-no-print {
     display: none !important;
