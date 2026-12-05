@@ -139,7 +139,7 @@ modules:
           description: Optional override vessel cutoff date YYYY-MM-DD.
     - key: linepulse-get-handover-brief
       name: Generate Shift Handover & Bonus Brief
-      description: Produce a shift handover station roster and fair operator bonus breakdown in USD or LKR.
+      description: Produce a shift handover station roster and fair operator bonus breakdown in global apparel currencies (USD, EUR, VND, BDT, INR, LKR, MXN).
       function: rovo-get-handover-brief
       actionVerb: GET
       inputs:
@@ -150,7 +150,7 @@ modules:
         currency:
           title: Currency
           type: string
-          description: Preferred display currency ("USD" or "LKR").
+          description: Preferred display currency ("USD", "EUR", "VND", "BDT", "INR", "LKR", or "MXN").
     - key: linepulse-apply-rebalance
       name: Apply Optimal Line Rebalance
       description: Commit the optimal multi-skill rebalance moves to Forge storage and comment on the linked Export PO issue.

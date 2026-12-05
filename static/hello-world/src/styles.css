@@ -1014,5 +1014,88 @@ dialog.lp-modal::backdrop {
   border-color: var(--primary);
 }
 
+/* Printable A4 GSD Floor Sheet Modal */
+dialog.lp-floorsheet-modal {
+  width: min(980px, calc(100vw - 24px));
+  max-height: min(90vh, 840px);
+}
+
+.lp-fs-banner {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1.5px solid #172b4d;
+  border-radius: 6px;
+  background: #fafbfc;
+  margin-bottom: 10px;
+}
+
+.lp-fs-meta {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+@media (max-width: 780px) {
+  .lp-fs-meta {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.lp-fs-kv {
+  border: 1px solid #c1c7d0;
+  border-radius: 5px;
+  padding: 6px 8px;
+  background: #ffffff;
+}
+
+.lp-fs-kv-l {
+  font-size: 9.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  color: #5e6c84;
+}
+
+.lp-fs-kv-v {
+  font-size: 13px;
+  font-weight: 800;
+  color: #172b4d;
+  margin-top: 2px;
+}
+
+.lp-fs-table th,
+.lp-fs-table td {
+  padding: 5px 7px;
+  font-size: 11px;
+}
+
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  dialog.lp-floorsheet-modal[open],
+  dialog.lp-floorsheet-modal[open] #lp-printable-floor-sheet,
+  dialog.lp-floorsheet-modal[open] #lp-printable-floor-sheet * {
+    visibility: visible;
+  }
+  dialog.lp-floorsheet-modal[open] {
+    position: absolute;
+    inset: 0;
+    margin: 0;
+    width: 100%;
+    max-height: none;
+    border: none;
+    box-shadow: none;
+    overflow: visible;
+  }
+  .lp-no-print {
+    display: none !important;
+  }
+}
+
+
 
 

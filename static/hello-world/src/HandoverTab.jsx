@@ -6,6 +6,7 @@ export default function HandoverTab({
   data,
   busy,
   onPostHandover,
+  onOpenFloorSheet,
 }) {
   const {
     activeLine,
@@ -32,14 +33,21 @@ export default function HandoverTab({
           </div>
         </div>
 
-        <button
-          type="button"
-          className="lp-btn lp-btn-primary"
-          disabled={busy || !seeded?.poIssueKey}
-          onClick={() => onPostHandover(seeded?.poIssueKey)}
-        >
-          Post Shift Handover to Jira PO
-        </button>
+        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+          {onOpenFloorSheet && (
+            <button type="button" className="lp-btn" onClick={onOpenFloorSheet}>
+              Print / Export Floor Sheet
+            </button>
+          )}
+          <button
+            type="button"
+            className="lp-btn lp-btn-primary"
+            disabled={busy || !seeded?.poIssueKey}
+            onClick={() => onPostHandover(seeded?.poIssueKey)}
+          >
+            Post Shift Handover to Jira PO
+          </button>
+        </div>
       </div>
 
       <div className="lp-kpis">
@@ -82,7 +90,7 @@ export default function HandoverTab({
       <div className="lp-card">
         <div className="lp-section-title">
           <span>Operator Station Roster &amp; Fair Pay Ledger ({rows.length} operators)</span>
-          <span className="lp-badge lp-badge-blue">USD + LKR</span>
+          <span className="lp-badge lp-badge-blue">7 Global Currencies · Active: {currency}</span>
         </div>
 
         <table className="lp-table">

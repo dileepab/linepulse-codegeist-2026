@@ -1,4 +1,4 @@
-export type Currency = 'USD' | 'LKR';
+export type Currency = 'USD' | 'EUR' | 'VND' | 'BDT' | 'INR' | 'LKR' | 'MXN';
 
 export type MachineType =
   | 'SNLS'

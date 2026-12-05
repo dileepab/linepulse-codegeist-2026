@@ -50,12 +50,68 @@ export interface EconomicsComparison {
   extraIncentivePerOperatorLKR: number;
 }
 
+export const SUPPORTED_CURRENCIES: readonly Currency[] = [
+  'USD',
+  'EUR',
+  'VND',
+  'BDT',
+  'INR',
+  'LKR',
+  'MXN',
+];
+
+/** Representative FX multipliers per 1 USD for global apparel manufacturing hubs (LKR uses PayrollConfig.fxLkrPerUsd). */
+export const USD_FX_RATES: Record<Exclude<Currency, 'LKR'>, number> = {
+  USD: 1,
+  EUR: 0.92,
+  VND: 25400,
+  BDT: 120,
+  INR: 84.5,
+  MXN: 20.2,
+};
+
+export function isSupportedCurrency(value: string | undefined | null): value is Currency {
+  return Boolean(value && (SUPPORTED_CURRENCIES as readonly string[]).includes(value));
+}
+
 /** Converts an LKR amount into the requested display currency. */
 export function toCurrency(amountLKR: number, currency: Currency, fxLkrPerUsd: number): number {
   if (currency === 'LKR') {
     return amountLKR;
   }
-  return amountLKR / fxLkrPerUsd;
+  const usd = amountLKR / fxLkrPerUsd;
+  return usd * USD_FX_RATES[currency];
+}
+
+/** Formats an LKR-denominated amount into a human-readable global currency string. */
+export function formatCurrencyAmount(
+  amountLKR: number | null | undefined,
+  currency: Currency,
+  fxLkrPerUsd: number
+): string {
+  if (amountLKR === null || amountLKR === undefined || !Number.isFinite(amountLKR)) {
+    return '—';
+  }
+  const converted = toCurrency(amountLKR, currency, fxLkrPerUsd);
+  switch (currency) {
+    case 'LKR':
+      return `LKR ${Math.round(converted)}`;
+    case 'VND':
+      return `₫${Math.round(converted).toLocaleString('en-US')}`;
+    case 'BDT':
+      return Math.abs(converted) < 20 && converted !== 0
+        ? `৳${converted.toFixed(1)}`
+        : `৳${Math.round(converted).toLocaleString('en-US')}`;
+    case 'EUR':
+      return `€${converted.toFixed(2)}`;
+    case 'INR':
+      return `₹${converted.toFixed(2)}`;
+    case 'MXN':
+      return `MX$${converted.toFixed(2)}`;
+    case 'USD':
+    default:
+      return `$${converted.toFixed(2)}`;
+  }
 }
 
 /**
