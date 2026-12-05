@@ -1,4 +1,5 @@
-import React, { forwardRef, useMemo, useState } from 'react';
+import React, { forwardRef, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import ReactDOM from 'react-dom';
 import { formatMoney } from './formatUtils';
 
 function escapeCsv(val) {
@@ -207,6 +208,19 @@ const MACHINE_DETAIL_COLUMNS = [
 
 const FloorSheetDialog = forwardRef(function FloorSheetDialog({ data }, ref) {
   const [sheetMode, setSheetMode] = useState('after');
+  const dialogElRef = useRef(null);
+
+  const setDialogRef = useCallback(
+    (node) => {
+      dialogElRef.current = node;
+      if (typeof ref === 'function') {
+        ref(node);
+      } else if (ref) {
+        ref.current = node;
+      }
+    },
+    [ref]
+  );
 
   const computed = useMemo(() => {
     if (!data) return null;
@@ -483,6 +497,29 @@ const FloorSheetDialog = forwardRef(function FloorSheetDialog({ data }, ref) {
     };
   }, [data, sheetMode]);
 
+  const hasData = Boolean(computed);
+
+  useEffect(() => {
+    const dlg = dialogElRef.current;
+    if (!dlg || typeof document === 'undefined') return undefined;
+
+    const syncOpenClass = () => {
+      const isOpen = Boolean(dlg.open || dlg.hasAttribute('open'));
+      document.body.classList.toggle('lp-floorsheet-open', isOpen);
+    };
+
+    syncOpenClass();
+    const observer = new MutationObserver(syncOpenClass);
+    observer.observe(dlg, { attributes: true, attributeFilter: ['open'] });
+    dlg.addEventListener('close', syncOpenClass);
+
+    return () => {
+      observer.disconnect();
+      dlg.removeEventListener('close', syncOpenClass);
+      document.body.classList.remove('lp-floorsheet-open');
+    };
+  }, [hasData]);
+
   if (!computed) return null;
 
   const {
@@ -520,7 +557,10 @@ const FloorSheetDialog = forwardRef(function FloorSheetDialog({ data }, ref) {
   } = computed;
 
   const closeDialog = () => {
-    const dlg = ref && 'current' in ref ? ref.current : null;
+    if (typeof document !== 'undefined') {
+      document.body.classList.remove('lp-floorsheet-open');
+    }
+    const dlg = dialogElRef.current;
     if (!dlg) return;
     if (typeof dlg.close === 'function' && dlg.open) {
       dlg.close();
@@ -580,6 +620,9 @@ const FloorSheetDialog = forwardRef(function FloorSheetDialog({ data }, ref) {
 
   const handlePrint = () => {
     try {
+      if (typeof document !== 'undefined') {
+        document.body.classList.add('lp-floorsheet-open');
+      }
       window.print();
     } catch {
       // Fallback available via Printable A4 HTML button
@@ -626,54 +669,10 @@ const FloorSheetDialog = forwardRef(function FloorSheetDialog({ data }, ref) {
     );
   };
 
-  return (
-    <dialog
-      ref={ref}
-      className="lp-modal lp-floorsheet-modal"
-      aria-labelledby="lp-floorsheet-title"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) closeDialog();
-      }}
-    >
-      <div className="lp-glossary-head lp-no-print">
-        <div>
-          <h2 id="lp-floorsheet-title" className="lp-glossary-title">
-            GSD Operation Breakdown &amp; U-Line Machine Layout Sheet
-          </h2>
-          <p className="lp-glossary-sub">
-            Single-page A4 industrial sheet with SPCM/Bight/Attachments, Target. Pcs matrix, clockwise U-Line{' '}
-            <strong>MACHINE LAY OUT</strong>, and Mechanic <strong>MACHINE DETAILS</strong> tally.
-          </p>
-        </div>
-        <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center' }}>
-          <select
-            className="lp-select"
-            value={sheetMode}
-            aria-label="Select floor sheet tier"
-            onChange={(e) => setSheetMode(e.target.value)}
-          >
-            <option value="after">LinePulse Rebalanced ({plan.after.sim.outputPerHour.toFixed(1)} pcs/h)</option>
-            {hasSupervisorTier && <option value="supervisor">Supervisor Rule ({supRateDisplay} pcs/h)</option>}
-            <option value="before">Raw Shock Baseline</option>
-          </select>
-          <button type="button" className="lp-btn lp-btn-primary" onClick={handlePrint}>
-            Print / Save PDF
-          </button>
-          <button type="button" className="lp-btn" onClick={handleDownloadPrintableHtml}>
-            Printable A4 HTML
-          </button>
-          <button type="button" className="lp-btn" onClick={handleExportCsv}>
-            Export CSV
-          </button>
-          <button type="button" className="lp-btn" onClick={closeDialog}>
-            Close ×
-          </button>
-        </div>
-      </div>
-
-      <div className="lp-glossary-body" id="lp-printable-floor-sheet">
-        {/* Crisp Single-Line Top Industrial Brand Bar */}
-        <div className="lp-gsd-brandbar">
+  const sheetInnerMarkup = (
+    <>
+      {/* Crisp Single-Line Top Industrial Brand Bar */}
+      <div className="lp-gsd-brandbar">
           <span>LINEPULSE · GSD INDUSTRIAL ENGINEERING SHEET</span>
           <span>
             {editionLabel} · {po.id} ({viewPoRisk.status})
@@ -1010,23 +1009,82 @@ const FloorSheetDialog = forwardRef(function FloorSheetDialog({ data }, ref) {
         <div className="lp-gsd-sign-row">
           <div>
             <strong>PREPARED BY (IE):</strong>
-            <div style={{ marginTop: '10px', borderBottom: '1px solid #42526e' }} />
+            <div style={{ marginTop: '12px', borderBottom: '1px solid #42526e' }} />
           </div>
           <div>
             <strong>LINE SUPERVISOR SIGN-OFF:</strong>
-            <div style={{ marginTop: '10px', borderBottom: '1px solid #42526e' }} />
+            <div style={{ marginTop: '12px', borderBottom: '1px solid #42526e' }} />
           </div>
           <div>
             <strong>LINE MECHANIC (M/C SETUP):</strong>
-            <div style={{ marginTop: '10px', borderBottom: '1px solid #42526e' }} />
+            <div style={{ marginTop: '12px', borderBottom: '1px solid #42526e' }} />
           </div>
           <div>
             <strong>IN-LINE QC VERIFIED:</strong>
-            <div style={{ marginTop: '10px', borderBottom: '1px solid #42526e' }} />
+            <div style={{ marginTop: '12px', borderBottom: '1px solid #42526e' }} />
           </div>
         </div>
-      </div>
-    </dialog>
+    </>
+  );
+
+  return (
+    <>
+      <dialog
+        ref={setDialogRef}
+        className="lp-modal lp-floorsheet-modal lp-no-print"
+        aria-labelledby="lp-floorsheet-title"
+        onClick={(e) => {
+          if (e.target === e.currentTarget) closeDialog();
+        }}
+      >
+        <div className="lp-glossary-head lp-no-print">
+          <div>
+            <h2 id="lp-floorsheet-title" className="lp-glossary-title">
+              GSD Operation Breakdown &amp; U-Line Machine Layout Sheet
+            </h2>
+            <p className="lp-glossary-sub">
+              Single-page A4 industrial sheet with SPCM/Bight/Attachments, Target. Pcs matrix, clockwise U-Line{' '}
+              <strong>MACHINE LAY OUT</strong>, and Mechanic <strong>MACHINE DETAILS</strong> tally.
+            </p>
+          </div>
+          <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center' }}>
+            <select
+              className="lp-select"
+              value={sheetMode}
+              aria-label="Select floor sheet tier"
+              onChange={(e) => setSheetMode(e.target.value)}
+            >
+              <option value="after">LinePulse Rebalanced ({plan.after.sim.outputPerHour.toFixed(1)} pcs/h)</option>
+              {hasSupervisorTier && <option value="supervisor">Supervisor Rule ({supRateDisplay} pcs/h)</option>}
+              <option value="before">Raw Shock Baseline</option>
+            </select>
+            <button type="button" className="lp-btn lp-btn-primary" onClick={handlePrint}>
+              Print / Save PDF
+            </button>
+            <button type="button" className="lp-btn" onClick={handleDownloadPrintableHtml}>
+              Printable A4 HTML
+            </button>
+            <button type="button" className="lp-btn" onClick={handleExportCsv}>
+              Export CSV
+            </button>
+            <button type="button" className="lp-btn" onClick={closeDialog}>
+              Close ×
+            </button>
+          </div>
+        </div>
+
+        <div className="lp-glossary-body" id="lp-printable-floor-sheet">
+          {sheetInnerMarkup}
+        </div>
+      </dialog>
+      {typeof document !== 'undefined' &&
+        ReactDOM.createPortal(
+          <div className="lp-print-portal-sheet" aria-hidden="true">
+            {sheetInnerMarkup}
+          </div>,
+          document.body
+        )}
+    </>
   );
 });
 
