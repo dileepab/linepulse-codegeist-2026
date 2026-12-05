@@ -1425,6 +1425,10 @@ dialog.lp-floorsheet-modal {
   page-break-inside: avoid;
 }
 
+.lp-print-portal-sheet {
+  display: none !important;
+}
+
 @page {
   size: A4 portrait;
   margin: 5mm;
@@ -1432,9 +1436,7 @@ dialog.lp-floorsheet-modal {
 
 @media print {
   html,
-  body,
-  #root,
-  .lp-root {
+  body {
     margin: 0 !important;
     padding: 0 !important;
     min-height: 0 !important;
@@ -1442,34 +1444,42 @@ dialog.lp-floorsheet-modal {
     background: #ffffff !important;
     overflow: visible !important;
   }
-  /* Remove all non-dialog dashboard siblings from layout flow -> eliminates blank trailing pages! */
-  .lp-root > *:not(dialog.lp-floorsheet-modal) {
-    display: none !important;
-  }
-  dialog.lp-floorsheet-modal:not([open]) {
-    display: none !important;
-  }
+  /* Completely remove #root (.lp-shell background dashboard + #top-layer <dialog>) from print layout & paint */
+  body.lp-floorsheet-open > *:not(.lp-print-portal-sheet),
+  body.lp-floorsheet-open #root,
+  body.lp-floorsheet-open .lp-shell,
+  dialog.lp-floorsheet-modal,
   dialog.lp-floorsheet-modal[open] {
-    position: static !important;
-    display: block !important;
-    inset: auto !important;
-    margin: 0 !important;
-    padding: 0 !important;
-    width: 100% !important;
-    max-width: none !important;
-    max-height: none !important;
-    border: none !important;
-    border-radius: 0 !important;
-    box-shadow: none !important;
-    overflow: visible !important;
+    display: none !important;
+  }
+  body:has(dialog.lp-floorsheet-modal[open]) > *:not(.lp-print-portal-sheet),
+  body:has(dialog.lp-floorsheet-modal[open]) #root,
+  body:has(dialog.lp-floorsheet-modal[open]) .lp-shell {
+    display: none !important;
   }
   dialog.lp-floorsheet-modal::backdrop {
     display: none !important;
   }
-  dialog.lp-floorsheet-modal[open] #lp-printable-floor-sheet {
+  /* Render ONLY the static body-level portal sheet on Page 1 */
+  body.lp-floorsheet-open > .lp-print-portal-sheet {
+    display: block !important;
+    position: static !important;
+    width: 100% !important;
+    margin: 0 !important;
     padding: 0 !important;
-    overflow: visible !important;
+    background: #ffffff !important;
     font-size: 8.5px;
+    overflow: visible !important;
+  }
+  body:has(dialog.lp-floorsheet-modal[open]) > .lp-print-portal-sheet {
+    display: block !important;
+    position: static !important;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    font-size: 8.5px;
+    overflow: visible !important;
   }
   .lp-gsd-brandbar {
     padding: 3px 8px;
@@ -1573,7 +1583,7 @@ dialog.lp-floorsheet-modal {
     padding: 1.8px 2px;
   }
   .lp-gsd-sign-row {
-    margin-top: 5px;
+    margin-top: 6px;
     font-size: 7.8px;
   }
   .lp-no-print {
