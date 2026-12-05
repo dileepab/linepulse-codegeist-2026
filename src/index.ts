@@ -7,6 +7,7 @@ import {
   computeGsdMetrics,
   createDemoPo,
   createLineDemoPo,
+  isSupportedCurrency,
   parseGsdPasteText,
   removeSpareMachineFromLine,
   type CustomOperationInput,
@@ -144,8 +145,11 @@ resolver.define<{ lineId: string; withSampleShocks?: boolean }>('selectLine', as
 
 resolver.define<{ currency: Currency }>('setCurrency', async ({ payload }) => {
   const state = await loadPlantState();
-  state.currency = payload.currency;
-  await savePlantState(state);
+  const next = typeof payload?.currency === 'string' ? payload.currency.toUpperCase() : '';
+  if (isSupportedCurrency(next)) {
+    state.currency = next;
+    await savePlantState(state);
+  }
   const projects = await listJiraProjects();
   return buildDashboardPayload(state, projects);
 });

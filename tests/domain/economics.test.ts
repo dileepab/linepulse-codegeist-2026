@@ -83,9 +83,14 @@ describe('economics', () => {
     expect(Math.round(ledgerSum * 100)).toBe(Math.round(econ.teamIncentivePoolLKR * 100));
   });
 
-  it('converts currencies cleanly for USD and LKR', () => {
+  it('converts and formats global apparel hub currencies cleanly (USD, EUR, VND, BDT, INR, LKR, MXN)', () => {
     expect(toCurrency(3000, 'LKR', 300)).toBe(3000);
     expect(toCurrency(3000, 'USD', 300)).toBe(10);
+    expect(toCurrency(3000, 'EUR', 300)).toBeCloseTo(9.2, 5);
+    expect(toCurrency(3000, 'VND', 300)).toBe(254000);
+    expect(toCurrency(3000, 'BDT', 300)).toBe(1200);
+    expect(toCurrency(3000, 'INR', 300)).toBeCloseTo(845, 5);
+    expect(toCurrency(3000, 'MXN', 300)).toBeCloseTo(202, 5);
   });
 
   it('returns null labourCostPerPieceLKR when output is 0', () => {

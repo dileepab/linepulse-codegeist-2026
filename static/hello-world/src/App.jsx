@@ -2,7 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { invoke, view } from '@forge/bridge';
 import CustomStyleDialog from './CustomStyleDialog';
 import DagFlowGraph from './DagFlowGraph';
-import { formatMoney, riskBadgeClass } from './formatUtils';
+import FloorSheetDialog from './FloorSheetDialog';
+import { CURRENCY_OPTIONS, formatMoney, riskBadgeClass } from './formatUtils';
 import GlossaryDialog from './GlossaryDialog';
 import HandoverTab from './HandoverTab';
 import InfoTip from './InfoTip';
@@ -32,6 +33,7 @@ function App() {
   const [spareCode, setSpareCode] = useState('OL2N');
   const glossaryRef = useRef(null);
   const customStyleRef = useRef(null);
+  const floorSheetRef = useRef(null);
 
   const openModalDialog = (dialogRef) => {
     const dlg = dialogRef.current;
@@ -279,10 +281,14 @@ function App() {
             className="lp-select"
             value={currency}
             disabled={busy}
+            aria-label="Select floor payroll currency"
             onChange={(e) => callAction('setCurrency', { currency: e.target.value })}
           >
-            <option value="USD">USD ($)</option>
-            <option value="LKR">LKR (Rs.)</option>
+            {CURRENCY_OPTIONS.map((c) => (
+              <option key={c.code} value={c.code}>
+                {c.label}
+              </option>
+            ))}
           </select>
 
           <select
@@ -323,6 +329,14 @@ function App() {
             onClick={() => callAction('resetDemoScenario')}
           >
             Reset
+          </button>
+          <button
+            type="button"
+            className="lp-btn"
+            onClick={() => openModalDialog(floorSheetRef)}
+            aria-haspopup="dialog"
+          >
+            Print Floor Sheet
           </button>
           <button
             type="button"
@@ -448,6 +462,7 @@ function App() {
         <HandoverTab
           data={data}
           busy={busy}
+          onOpenFloorSheet={() => openModalDialog(floorSheetRef)}
           onPostHandover={(issueKey) =>
             callAction('postHandoverToJira', { issueKey, lineId: activeLineId, currency })
           }
@@ -988,6 +1003,7 @@ function App() {
         </>
       )}
       <GlossaryDialog ref={glossaryRef} />
+      <FloorSheetDialog ref={floorSheetRef} data={data} />
       <CustomStyleDialog
         ref={customStyleRef}
         busy={busy}

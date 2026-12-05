@@ -4,6 +4,8 @@ import {
   compareEconomics,
   computeCapacity,
   computeShiftEconomics,
+  formatCurrencyAmount,
+  isSupportedCurrency,
   rebalance,
   toCurrency,
   type Currency,
@@ -401,7 +403,7 @@ export function buildHandoverBriefData(
   options: { lineId?: string; currency?: string } = {}
 ) {
   const currencyRaw = asTrimmedString(options.currency)?.toUpperCase();
-  const currency: Currency = currencyRaw === 'LKR' ? 'LKR' : currencyRaw === 'USD' ? 'USD' : state.currency;
+  const currency: Currency = isSupportedCurrency(currencyRaw) ? currencyRaw : state.currency;
   const evalResult = evaluateScenario(state, { lineId: asTrimmedString(options.lineId) });
   const fx = state.payroll.fxLkrPerUsd;
 
@@ -488,17 +490,13 @@ export async function postHandoverComment(
     throw new Error('Seed a Jira demo or select an issue first before posting Shift Handover.');
   }
   const brief = buildHandoverBriefData(state, { lineId: options.lineId, currency: options.currency });
-  const isLkr = brief.currency === 'LKR';
+  const fx = state.payroll.fxLkrPerUsd;
   const topRows = brief.operatorPayAndAssignments.slice(0, 6).map((row) => {
-    const pay = isLkr ? `LKR ${Math.round(row.totalPayLkr)}` : `$${row.totalPayUsd.toFixed(2)}`;
+    const pay = formatCurrencyAmount(row.totalPayLkr, brief.currency, fx);
     return `- ${row.operatorName}: ${row.operationName} [${row.machineId}] -> ${pay}`;
   });
-  const totalWage = isLkr
-    ? `LKR ${Math.round(brief.shiftEconomics.totalWageBillLkr)}`
-    : `$${brief.shiftEconomics.totalWageBillUsd.toFixed(2)}`;
-  const bonusPool = isLkr
-    ? `LKR ${Math.round(brief.shiftEconomics.totalTeamBonusPoolLkr)}`
-    : `$${brief.shiftEconomics.totalTeamBonusPoolUsd.toFixed(2)}`;
+  const totalWage = formatCurrencyAmount(brief.shiftEconomics.totalWageBillLkr, brief.currency, fx);
+  const bonusPool = formatCurrencyAmount(brief.shiftEconomics.totalTeamBonusPoolLkr, brief.currency, fx);
 
   await postIssueComment(targetKey, [
     `[LinePulse Shift Handover & Fair Bonus Sheet] ${brief.lineName} (${brief.dataSource} data)`,

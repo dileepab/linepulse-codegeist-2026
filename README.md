@@ -13,7 +13,7 @@
 - **Primary Category:** Apps for Specialized Industries *(Apparel & Garment Manufacturing)*
 - **Bonus Targets:** Best Agents (`rovo:agent` + `action` + `rovo:skill`) + Best app with Atlassian MCP (`rovo:mcp`)
 
-**LinePulse** turns reactive garment factory floor disruptions (machine breakdowns, operator absences, bottlenecks) logged in Jira into a **deterministic discrete-time Sewing Line Digital Twin**, helping industrial engineers and line supervisors rebalance U-shaped sewing lines in seconds, protect export Purchase Order (PO) vessel cutoff SLAs, and publish transparent shift handover pay & bonus ledgers in **USD** and **LKR**.
+**LinePulse** turns reactive garment factory floor disruptions (machine breakdowns, operator absences, bottlenecks) logged in Jira into a **deterministic discrete-time Sewing Line Digital Twin**, helping industrial engineers and line supervisors across global apparel manufacturing hubs rebalance U-shaped sewing lines in seconds, print A4 GSD floor balancing sheets (`Print / PDF`, `HTML`, `CSV`), protect export Purchase Order (PO) vessel cutoff SLAs, and publish transparent shift handover pay & bonus ledgers across **7 global currencies** (`USD`, `EUR`, `VND`, `BDT`, `INR`, `LKR`, `MXN`).
 
 ---
 
@@ -49,13 +49,13 @@ Every number below is deterministically reproduced by `npm test` (`src/domain/si
 ## 60-Second Judge Test Path
 
 1. **Open LinePulse in Jira:** From the left Jira sidebar under **Apps** (or from any Jira project sidebar), click **LinePulse**. Every garment/GSD term (`Mo`, `W/P`, `SMV`, `Couple O:P`) includes an inline **`ⓘ`** toggletip, and clicking **`ⓘ What does this mean?`** in the header opens a plain-English glossary.
-2. **Switch Between Real Anonymized GSD Lines & Seed Jira Issues:** Use the **Quick Style Presets** bar to explore three **anonymized real Sri Lankan export intimate-apparel GSD breakdowns** (`GSD-BRA-01`, `GSD-BRIEF-01` where **`8` operators run `11` operations**, and `GSD-BODY-01`) alongside `Line A`, or select any Jira project and click **Seed Jira Demo** to create live Export PO + Floor Disruption tickets with a rolling 3-working-day vessel cutoff.
+2. **Switch Between Real Anonymized GSD Lines & Seed Jira Issues:** Use the **Quick Style Presets** bar to explore three **anonymized real export intimate-apparel GSD breakdowns** (`GSD-BRA-01`, `GSD-BRIEF-01` where **`8` operators run `11` operations**, and `GSD-BODY-01`) alongside `Line A`, or select any Jira project and click **Seed Jira Demo** to create live Export PO + Floor Disruption tickets with a rolling 3-working-day vessel cutoff.
 3. **Inspect U-Shaped Floor Layout & `Couple O:P` Bundle Rules:** Compare **Baseline** / **Naive Swap** / **Rebalanced** on the single-row **U-Shaped Machine Layout (GSD)** or **Operation Flow Graph (DAG)**. Inspect physical machine seats, **`Sew ~X pcs → switch` 10-minute bundle instructions**, **`↔ SQ #` walking paths**, and the **Standby / Spare Machine Pool**, then click **Apply Rebalance** to persist to Forge KVS and comment on Jira.
 4. **Non-Hardcoded Custom Path (`+ Custom GSD Style` & `Operator Roster & Skill Matrix`):**
    - Click **`+ Custom GSD Style`** to build a custom garment line or paste any CSV/Excel SMV breakdown and configure standby machines.
    - Open the **Operator Roster & Skill Matrix** tab to rename operators or cycle machine-class skills (`— → 85% → 100%`) with instant Forge KVS sync.
    - Or tweak `Order Qty`, `Vessel Cutoff Date`, station `SMV`, absent operators, and machine breakdowns in Steps 1–2 and click **Run Custom Simulation**.
-5. **Shift Handover & Fair Bonus Sheet (`USD` / `LKR`):** Open the **Shift Handover & Fair Bonus Sheet** tab to verify per-operator `BASE PAY`, `ATTENDANCE BONUS`, and `TEAM INCENTIVE`, then click **Post Shift Handover to Jira PO**.
+5. **Shift Handover, 7 Global Currencies & Printable A4 GSD Floor Sheet:** Switch across **7 global apparel hub currencies** (`USD`, `EUR`, `VND`, `BDT`, `INR`, `LKR`, `MXN`), click **`Print Floor Sheet`** to export an industrial A4 GSD Operation Breakdown & U-Line Balancing Sheet (`Print / Save PDF`, `Printable A4 HTML`, or `CSV` with supervisor sign-off blocks), and click **Post Shift Handover to Jira PO**.
 6. **In-Issue Context (`jira:issuePanel`) & Automatic `Done` Recovery:** Open the Floor Disruption issue in Jira, launch **LinePulse Floor Twin** from issue app actions for inline rebalancing, then transition the issue status to **Done** to watch LinePulse automatically clear that ticket's floor shocks and post `[LinePulse Line Recovered]`.
 7. **Rovo Chat (`rovo:agent` + `rovo:mcp` + `rovo:skill`):** Open **Rovo Chat**, select the **LinePulse** agent, and prompt:
    - `"Simulate M-OL-02 down and op-09 absent on Line A"`
@@ -79,7 +79,7 @@ flowchart LR
     ACT["5 Shared Rovo / MCP Actions\nagentActions.ts + SKILL.md"]
     SIM["Discrete-Time DAG Simulator\nsimulator.ts (120-tick slots)"]
     BAL["4-Mode GSD Line Optimizer\nbalancer.ts (Couple O:P)"]
-    ECO["PO Risk & USD/LKR Ledger\npoRisk.ts · economics.ts"]
+    ECO["PO Risk & 7-Currency Ledger\npoRisk.ts · economics.ts"]
     KVS[("Forge KVS Storage\n@forge/kvs")]
   end
 
@@ -105,14 +105,14 @@ flowchart LR
 - `src/domain/` — Pure TypeScript industrial-engineering engine (`simulator.ts`, `balancer.ts`, `capacity.ts`, `gsdPresets.ts`, `customStyle.ts`, `poRisk.ts`, `economics.ts`, `validation.ts`)
 - `src/forge/` — Atlassian integration layer (`agentActions.ts`, `eventTriggers.ts`, `jiraContext.ts`, `storage.ts`, `shockParser.ts`, `demoSeeder.ts`)
 - `skills/line-balancing/SKILL.md` — Domain skill specification for GSD apparel operations, `Couple O:P` job-sharing & balancing constraints
-- `static/hello-world/src/` — React Custom UI (`App.jsx`, `ULineLayout.jsx`, `OperatorMatrixTab.jsx`, `CustomStyleDialog.jsx`, `DagFlowGraph.jsx`, `HandoverTab.jsx`, `IssuePanelView.jsx`, `GlossaryDialog.jsx`)
+- `static/hello-world/src/` — React Custom UI (`App.jsx`, `ULineLayout.jsx`, `FloorSheetDialog.jsx`, `OperatorMatrixTab.jsx`, `CustomStyleDialog.jsx`, `DagFlowGraph.jsx`, `HandoverTab.jsx`, `IssuePanelView.jsx`, `GlossaryDialog.jsx`)
 - `tests/` — **66 Vitest specs across 11 suites** verifying DAG simulation, sub-unity `Couple O:P` rescue, shared-machine time-slicing, custom GSD parsing, shock parsing, and Rovo actions
 
 ---
 
 ## Dataset Transparency
 
-LinePulse ships with **three anonymized real Sri Lankan export intimate-apparel GSD (General Sewing Data) operation breakdowns & U-shaped machine layouts** (`GSD-BRA-01` Cup Bra — `14` ops / `6.936` SMV / `16` operators / `21` workplaces; `GSD-BRIEF-01` Seamless Brief — `11` ops / `3.002` SMV / `8` coupled operators; `GSD-BODY-01` Bodysuit Bra — `16` ops / `8.691` SMV / `16` operators / `21` workplaces, labeled **`ANONYMIZED REAL GSD DATA`**) alongside a **representative Crew-neck Basic Tee preset** (`12` ops / `15` operators, labeled **`REPRESENTATIVE DATA`**) and illustrative USD/LKR wage parameters. All company, factory, and buyer brand identifiers are strictly omitted, and zero external telemetry or credentials are bundled or transmitted externally.
+LinePulse ships with **three anonymized real export intimate-apparel GSD (General Sewing Data) operation breakdowns & U-shaped machine layouts** (`GSD-BRA-01` Cup Bra — `14` ops / `6.936` SMV / `16` operators / `21` workplaces; `GSD-BRIEF-01` Seamless Brief — `11` ops / `3.002` SMV / `8` coupled operators; `GSD-BODY-01` Bodysuit Bra — `16` ops / `8.691` SMV / `16` operators / `21` workplaces, labeled **`ANONYMIZED REAL GSD DATA`**) alongside a **representative Crew-neck Basic Tee preset** (`12` ops / `15` operators, labeled **`REPRESENTATIVE DATA`**) and illustrative multi-currency (`USD`, `EUR`, `VND`, `BDT`, `INR`, `LKR`, `MXN`) wage parameters. All company, factory, and buyer brand identifiers are strictly omitted, and zero external telemetry or credentials are bundled or transmitted externally.
 
 ---
 
