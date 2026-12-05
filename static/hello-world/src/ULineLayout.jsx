@@ -24,21 +24,33 @@ export default function ULineLayout({
 
   const naiveCap = naiveFix ? naiveFix.capacity : plan.naiveFix.capacity;
   const naiveSim = naiveFix ? naiveFix.sim : plan.naiveFix.sim;
+  const supervisorPlan = plan.supervisorFix || null;
+  const viewMode = mode === 'supervisor' && !supervisorPlan ? 'after' : mode;
 
   const simData =
-    mode === 'before' ? baseline.sim : mode === 'naive' ? naiveSim : plan.after.sim;
+    viewMode === 'before'
+      ? baseline.sim
+      : viewMode === 'naive'
+        ? naiveSim
+        : viewMode === 'supervisor'
+          ? supervisorPlan.sim
+          : plan.after.sim;
   const capObjMap =
-    mode === 'before'
+    viewMode === 'before'
       ? baseline.capacity.perOperation
-      : mode === 'naive'
+      : viewMode === 'naive'
         ? naiveCap.perOperation
-        : plan.after.capacity.perOperation;
+        : viewMode === 'supervisor'
+          ? supervisorPlan.capacity.perOperation
+          : plan.after.capacity.perOperation;
   const lineView =
-    mode === 'before'
+    viewMode === 'before'
       ? activeLine
-      : mode === 'naive'
+      : viewMode === 'naive'
         ? plan.naiveFix.line
-        : plan.after.line;
+        : viewMode === 'supervisor'
+          ? supervisorPlan.line
+          : plan.after.line;
 
   const downSet = useMemo(
     () => new Set(shocks.filter((s) => s.type === 'MACHINE_DOWN').map((s) => s.machineId)),
@@ -406,11 +418,13 @@ export default function ULineLayout({
             <InfoTip term="uLine" />
           </span>
           <span className="lp-kpi-sub" style={{ marginLeft: '10px' }}>
-            {mode === 'before'
+            {viewMode === 'before'
               ? `Before: ${baseline.sim.outputPerHour.toFixed(1)} pcs/h`
-              : mode === 'naive'
+              : viewMode === 'naive'
                 ? `Naive Swap: ${naiveSim.outputPerHour.toFixed(1)} pcs/h`
-                : `After LinePulse Rebalance: ${plan.after.sim.outputPerHour.toFixed(1)} pcs/h`}
+                : viewMode === 'supervisor'
+                  ? `Supervisor Rule of Thumb: ${supervisorPlan.sim.outputPerHour.toFixed(1)} pcs/h`
+                  : `After LinePulse Rebalance: ${plan.after.sim.outputPerHour.toFixed(1)} pcs/h`}
           </span>
         </div>
 
@@ -429,9 +443,19 @@ export default function ULineLayout({
           >
             Naive Swap ({naiveSim.outputPerHour.toFixed(1)})
           </button>
+          {supervisorPlan && (
+            <button
+              type="button"
+              className={`lp-seg-btn ${viewMode === 'supervisor' ? 'active naive' : ''}`}
+              onClick={() => setMode('supervisor')}
+              title="Whole-operator moves a floor supervisor would make by hand (no Couple O:P splitting)"
+            >
+              Supervisor Rule ({supervisorPlan.sim.outputPerHour.toFixed(1)})
+            </button>
+          )}
           <button
             type="button"
-            className={`lp-seg-btn ${mode === 'after' ? 'active after' : ''}`}
+            className={`lp-seg-btn ${viewMode === 'after' ? 'active after' : ''}`}
             onClick={() => setMode('after')}
           >
             Rebalanced ({plan.after.sim.outputPerHour.toFixed(1)} pcs/h)

@@ -184,6 +184,22 @@ function App() {
   const { plan, afterEconomics, economicsDiff, afterPoRisk } = rebalancePreview;
   const fx = payroll.fxLkrPerUsd;
   const effectiveNaive = naiveFix || (plan && plan.naiveFix ? { ...plan.naiveFix, poRisk: afterPoRisk } : null);
+  const effectiveSupervisor =
+    data.supervisorFix || (plan && plan.supervisorFix ? { ...plan.supervisorFix, poRisk: afterPoRisk } : null);
+  const showSupervisorTier =
+    Boolean(effectiveSupervisor) &&
+    Boolean(effectiveNaive) &&
+    Math.abs(effectiveSupervisor.sim.outputPerHour - effectiveNaive.sim.outputPerHour) > 0.05;
+  const formatGainVsSupervisor = () => {
+    if (!effectiveSupervisor) return '';
+    if (plan.outputGainVsSupervisorPct !== null && plan.outputGainVsSupervisorPct > 0.5) {
+      return `+${plan.outputGainVsSupervisorPct.toFixed(0)}% vs supervisor rule`;
+    }
+    if (effectiveSupervisor.sim.outputPerHour < 1e-9 && plan.after.sim.outputPerHour > 1e-9) {
+      return 'supervisor rule stalls at 0';
+    }
+    return '';
+  };
   const showNaiveTier =
     Boolean(effectiveNaive) &&
     plan.naiveFix &&
@@ -495,7 +511,7 @@ function App() {
             <div className="lp-step-box">
               <div className="lp-step-num">Step 3 · U-Line Output &amp; Couple O:P Plan</div>
               <div>
-                Inspect <strong>Raw → Naive → LinePulse</strong> KPIs, U-shaped machine seats,{' '}
+                Inspect <strong>Raw → Naive → Supervisor → LinePulse</strong> KPIs, U-shaped machine seats,{' '}
                 <strong>Couple O:P</strong> walking paths, and click <strong>Apply Rebalance</strong>.
               </div>
             </div>
@@ -505,19 +521,31 @@ function App() {
           <div className="lp-kpis">
             <div className="lp-card">
               <div className="lp-kpi-label">
-                {showNaiveTier ? 'Line Output (Raw → Naive → LinePulse)' : 'Line Output (Before → After)'}
+                {showNaiveTier
+                  ? showSupervisorTier
+                    ? 'Line Output (Raw → Naive → Supervisor → LinePulse)'
+                    : 'Line Output (Raw → Naive → LinePulse)'
+                  : 'Line Output (Before → After)'}
                 <InfoTip term="rawNaiveLinePulse" />
               </div>
-              <div className="lp-kpi-value" style={showNaiveTier ? { fontSize: '19px' } : undefined}>
+              <div className="lp-kpi-value" style={showNaiveTier ? { fontSize: showSupervisorTier ? '17px' : '19px' } : undefined}>
                 {showNaiveTier
-                  ? `${baseline.sim.outputPerHour.toFixed(1)} → ${effectiveNaive.sim.outputPerHour.toFixed(1)} → ${plan.after.sim.outputPerHour.toFixed(1)} pcs/h`
+                  ? showSupervisorTier
+                    ? `${baseline.sim.outputPerHour.toFixed(1)} → ${effectiveNaive.sim.outputPerHour.toFixed(1)} → ${effectiveSupervisor.sim.outputPerHour.toFixed(1)} → ${plan.after.sim.outputPerHour.toFixed(1)} pcs/h`
+                    : `${baseline.sim.outputPerHour.toFixed(1)} → ${effectiveNaive.sim.outputPerHour.toFixed(1)} → ${plan.after.sim.outputPerHour.toFixed(1)} pcs/h`
                   : `${baseline.sim.outputPerHour.toFixed(1)} → ${plan.after.sim.outputPerHour.toFixed(1)} pcs/h`}
               </div>
               <div className="lp-kpi-sub">
                 Shift Total: {baseline.sim.totalOutput} → {plan.after.sim.totalOutput} pcs{' '}
-                {plan.outputGainVsNaivePct !== null && plan.outputGainVsNaivePct > 0.5
-                  ? `(+${plan.outputGainVsNaivePct.toFixed(0)}% vs naive machine swap)`
-                  : `(+${economicsDiff.extraPieces} pcs)`}
+                {(() => {
+                  const parts = [];
+                  const supText = formatGainVsSupervisor();
+                  if (supText) parts.push(supText);
+                  if (plan.outputGainVsNaivePct !== null && plan.outputGainVsNaivePct > 0.5) {
+                    parts.push(`+${plan.outputGainVsNaivePct.toFixed(0)}% vs naive swap`);
+                  }
+                  return parts.length > 0 ? `(${parts.join(' · ')})` : `(+${economicsDiff.extraPieces} pcs)`;
+                })()}
               </div>
             </div>
 
@@ -531,7 +559,7 @@ function App() {
               </div>
               <div className="lp-kpi-sub">
                 {effectiveNaive && Math.abs(effectiveNaive.sim.operatorWaitPct - baseline.sim.operatorWaitPct) > 0.1
-                  ? `Naive swap: ${effectiveNaive.sim.operatorWaitPct.toFixed(1)}% · Eff: ${baseline.sim.lineEfficiencyPct.toFixed(1)}% → ${plan.after.sim.lineEfficiencyPct.toFixed(1)}%`
+                  ? `${showSupervisorTier ? `Supervisor rule: ${effectiveSupervisor.sim.operatorWaitPct.toFixed(1)}%` : `Naive swap: ${effectiveNaive.sim.operatorWaitPct.toFixed(1)}%`} · Eff: ${baseline.sim.lineEfficiencyPct.toFixed(1)}% → ${plan.after.sim.lineEfficiencyPct.toFixed(1)}%`
                   : `Line Efficiency: ${baseline.sim.lineEfficiencyPct.toFixed(1)}% → ${plan.after.sim.lineEfficiencyPct.toFixed(1)}%`}
               </div>
             </div>

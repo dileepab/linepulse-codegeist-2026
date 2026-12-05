@@ -57,10 +57,16 @@ export default function IssuePanelView({
           </div>
           <div className="lp-kpi-sub">
             {ctx.naiveOutputPerHour !== undefined
-              ? `Naive swap: ${ctx.naiveOutputPerHour.toFixed(1)} pcs/h (${ctx.naivePoRisk || ''})${
-                  ctx.gainVsNaivePct !== null && ctx.gainVsNaivePct > 0.5
-                    ? ` · +${ctx.gainVsNaivePct.toFixed(0)}% vs naive`
-                    : ''
+              ? `Naive swap: ${ctx.naiveOutputPerHour.toFixed(1)} pcs/h${
+                  ctx.supervisorOutputPerHour !== undefined
+                    ? ` · Supervisor rule: ${ctx.supervisorOutputPerHour.toFixed(1)} pcs/h`
+                    : ` (${ctx.naivePoRisk || ''})`
+                }${
+                  ctx.gainVsSupervisorPct !== null && ctx.gainVsSupervisorPct !== undefined && ctx.gainVsSupervisorPct > 0.5
+                    ? ` · +${ctx.gainVsSupervisorPct.toFixed(0)}% vs supervisor`
+                    : ctx.gainVsNaivePct !== null && ctx.gainVsNaivePct > 0.5
+                      ? ` · +${ctx.gainVsNaivePct.toFixed(0)}% vs naive`
+                      : ''
                 }`
               : `+${ctx.extraPieces} shift pcs`}
           </div>

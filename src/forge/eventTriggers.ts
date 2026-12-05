@@ -67,6 +67,7 @@ export function buildRiskAlertComment(params: {
 }): string[] {
   const beforeRisk = assessPo(params.po, params.plan.before.sim.outputPerHour, params.todayDate);
   const naiveRisk = assessPo(params.po, params.plan.naiveFix.sim.outputPerHour, params.todayDate);
+  const supervisorRisk = assessPo(params.po, params.plan.supervisorFix.sim.outputPerHour, params.todayDate);
   const afterRisk = assessPo(params.po, params.plan.after.sim.outputPerHour, params.todayDate);
 
   const shockSummary = formatShockList(params.shocks);
@@ -75,6 +76,12 @@ export function buildRiskAlertComment(params: {
     params.plan.outputGainVsNaivePct !== null && params.plan.outputGainVsNaivePct > 0.05
       ? `+${params.plan.outputGainPerHour.toFixed(1)} pcs/h, +${params.plan.outputGainVsNaivePct.toFixed(0)}% vs naive fix`
       : `+${params.plan.outputGainPerHour.toFixed(1)} pcs/h`;
+  const gainVsSupervisorText =
+    params.plan.outputGainVsSupervisorPct !== null && params.plan.outputGainVsSupervisorPct > 0.05
+      ? `, +${params.plan.outputGainVsSupervisorPct.toFixed(0)}% vs supervisor rule`
+      : params.plan.supervisorFix.sim.outputPerHour < 1e-9 && params.plan.after.sim.outputPerHour > 1e-9
+        ? ', supervisor rule cannot restart the line'
+        : '';
 
   const topMoves =
     params.plan.moves.length > 0
@@ -86,7 +93,8 @@ export function buildRiskAlertComment(params: {
     `Active Shocks: ${shockSummary}`,
     `Before Rebalance (Raw Shock): ${params.plan.before.sim.outputPerHour.toFixed(1)} pcs/h | Operator Wait: ${params.plan.before.sim.operatorWaitPct.toFixed(1)}% | PO Risk (${params.po.id}, cutoff ${params.po.cutoffDate}): ${beforeRisk.status}`,
     `Naive Fix (Machine Swap Only): ${params.plan.naiveFix.sim.outputPerHour.toFixed(1)} pcs/h | Operator Wait: ${params.plan.naiveFix.sim.operatorWaitPct.toFixed(1)}% | PO Risk: ${naiveRisk.status}`,
-    `After LinePulse Rebalance: ${params.plan.after.sim.outputPerHour.toFixed(1)} pcs/h (${gainVsNaiveText}) | Operator Wait: ${params.plan.after.sim.operatorWaitPct.toFixed(1)}% (-${params.plan.waitPctDrop.toFixed(1)} pts) | PO Risk: ${afterRisk.status}`,
+    `Supervisor Rule of Thumb (whole-operator moves): ${params.plan.supervisorFix.sim.outputPerHour.toFixed(1)} pcs/h | Operator Wait: ${params.plan.supervisorFix.sim.operatorWaitPct.toFixed(1)}% | PO Risk: ${supervisorRisk.status}`,
+    `After LinePulse Rebalance: ${params.plan.after.sim.outputPerHour.toFixed(1)} pcs/h (${gainVsNaiveText}${gainVsSupervisorText}) | Operator Wait: ${params.plan.after.sim.operatorWaitPct.toFixed(1)}% (-${params.plan.waitPctDrop.toFixed(1)} pts) | PO Risk: ${afterRisk.status}`,
     `Shift Impact: +${params.extraPieces} pcs (+$${params.extraRevenueUsd.toFixed(2)} USD FOB value)`,
     `Recommended Floor Moves:`,
     ...topMoves,

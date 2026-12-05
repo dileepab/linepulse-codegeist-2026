@@ -70,7 +70,7 @@ modules:
         4. When asked to commit the rebalance plan to the floor, call linepulse-apply-rebalance.
         5. When asked for Shift Handover or operator bonuses, call linepulse-get-handover-brief.
 
-        Always present Raw -> Naive Swap -> LinePulse Rebalance metrics (including Couple O:P shared-operator moves, pcs/h, wait %, efficiency %, FOB impact, PO risk) and preserve the tool's dataSource label.
+        Always present Raw -> Naive Swap -> Supervisor Rule of Thumb -> LinePulse Rebalance metrics (including Couple O:P shared-operator moves, pcs/h, wait %, efficiency %, FOB impact, PO risk) and preserve the tool's dataSource label.
       conversationStarters:
         - "Will PO-2041 make Friday's vessel cutoff?"
         - "Simulate sn-op-08 absent and sn-M-FL-04 down on line-gsd-brief"

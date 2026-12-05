@@ -70,7 +70,7 @@ const GlossaryDialog = React.forwardRef(function GlossaryDialog(_props, ref) {
               <dd className="lp-glossary-def">
                 Open any breakdown or PO Jira ticket → click <strong>Apps</strong> /{' '}
                 <strong>View app actions</strong> → select <strong>LinePulse Floor Twin</strong> to
-                inspect Raw → Naive → LinePulse impact and click <strong>Analyze &amp; Post Plan</strong>,{' '}
+                inspect Raw → Naive → Supervisor → LinePulse impact and click <strong>Analyze &amp; Post Plan</strong>,{' '}
                 <strong>Apply Rebalance</strong>, or <strong>Post Handover Sheet</strong>.
               </dd>
             </div>

@@ -193,10 +193,10 @@ export const GLOSSARY = [
   },
   {
     key: 'rawNaiveLinePulse',
-    term: 'Raw → Naive → LinePulse Tiers',
+    term: 'Raw → Naive → Supervisor → LinePulse Tiers',
     category: 'Shocks & Simulation',
     short:
-      'Raw = line output directly after shocks with no fix. Naive = moving 1 idle operator to the worst bottleneck. LinePulse = multi-move rebalancing using skill matching, machine swaps, and Couple O:P splitting.',
+      'Raw = line output right after the shocks with no fix. Naive = swap broken machines to spares only. Supervisor = the whole-operator moves a floor supervisor would make by hand (fill empty stations, move a helper to the slowest station). LinePulse = optimized plan adding station swaps, Couple O:P splitting and shared-machine time-slicing.',
   },
   {
     key: 'moveTypes',
