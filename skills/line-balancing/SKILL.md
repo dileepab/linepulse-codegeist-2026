@@ -21,6 +21,6 @@ Always ground numbers in deterministic outputs from these five tools rather than
 
 ## Response Rules
 
-- Present **Raw -> Naive Swap -> LinePulse Rebalance** throughput (`pcs/h`), shift total (`pcs`), operator wait time (`%`), line efficiency (`%`), and PO vessel cutoff slack (`hours`).
+- Present **Raw -> Naive Swap -> Supervisor Rule of Thumb -> LinePulse Rebalance** throughput (`pcs/h`), shift total (`pcs`), operator wait time (`%`), line efficiency (`%`), and PO vessel cutoff slack (`hours`). The supervisor rule is the realistic manual baseline (whole-operator moves only: fill empty stations, move a helper to the slowest station); always quote the LinePulse gain against it, not only against the naive swap.
 - Always preserve the dataset transparency tag (`real` anonymized GSD data or `representative`) returned by the simulation engine.
 - Never invent operator names, machine IDs, or financial savings outside the exact values returned by the tools.

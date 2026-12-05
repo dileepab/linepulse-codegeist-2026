@@ -122,6 +122,9 @@ describe('Rovo & MCP agentActions', () => {
     expect(res.naiveMachineSwapFix.outputPerHour).toBeGreaterThan(50);
     expect(res.naiveMachineSwapFix.outputPerHour).toBeLessThan(65);
     expect(res.gainVsNaiveFix.gainPct).toBeGreaterThan(35);
+    expect(res.supervisorRuleOfThumbFix.outputPerHour).toBeGreaterThan(res.naiveMachineSwapFix.outputPerHour);
+    expect(res.afterRebalance.outputPerHour).toBeGreaterThanOrEqual(res.supervisorRuleOfThumbFix.outputPerHour);
+    expect(res.gainVsSupervisorRule.gainPct).toBeGreaterThan(5);
     expect(res.afterRebalance.outputPerHour).toBeGreaterThan(75);
     expect(res.moves.length).toBeGreaterThan(0);
     // Simulation should remain read-only on KVS state.
@@ -310,6 +313,8 @@ describe('Rovo & MCP agentActions', () => {
     await handleJiraIssueTrigger({ issue: { key: 'GP-2' } });
     const poCommentText = mocks.comments[0]!.paragraphs.join('\n');
     expect(poCommentText).toContain('Naive Fix (Machine Swap Only)');
+    expect(poCommentText).toContain('Supervisor Rule of Thumb (whole-operator moves)');
+    expect(poCommentText).toMatch(/vs supervisor rule/);
     // 3400 pcs remaining over 3 working days (24h) at 89 pcs/h needs 38.2h -> LATE!
     expect(poCommentText).toMatch(/After LinePulse Rebalance:.*PO Risk: LATE/);
   });

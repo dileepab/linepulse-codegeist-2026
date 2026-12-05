@@ -30,6 +30,18 @@ export interface RebalancePlan {
     sim: SimulationResult;
     moves: RebalanceMove[];
   };
+  /**
+   * Realistic floor-supervisor rule of thumb (stronger baseline than the naive machine swap):
+   * after the machine swap, fill every vacant operation with a skilled floater or with a
+   * skilled operator pulled from a multi-operator station, then put remaining floaters on the
+   * slowest station. Whole-operator moves only (no Couple O:P splitting, no station swaps).
+   */
+  supervisorFix: {
+    line: ProductionLine;
+    capacity: CapacityResult;
+    sim: SimulationResult;
+    moves: RebalanceMove[];
+  };
   after: {
     line: ProductionLine;
     capacity: CapacityResult;
@@ -41,6 +53,9 @@ export interface RebalancePlan {
   outputGainVsNaivePerHour: number;
   outputGainVsNaivePct: number | null;
   waitPctDropVsNaive: number;
+  outputGainVsSupervisorPerHour: number;
+  outputGainVsSupervisorPct: number | null;
+  waitPctDropVsSupervisor: number;
 }
 
 function compareIdsAsc(a: string, b: string): number {
@@ -88,6 +103,151 @@ function findLowestFreeMachine(
     .filter((m) => downSecondsInShift(downWindows.get(m.id)) < shiftSec)
     .sort((a, b) => compareIdsAsc(a.id, b.id));
   return candidates[0]?.id ?? null;
+}
+
+/**
+ * Floor-supervisor rule of thumb baseline. Starts from the repaired (naive) assignments and
+ * applies only the whole-operator moves a line supervisor would typically make by hand:
+ *  1. Fill each vacant operation (0 pcs/h), in sewing sequence, with the most skilled floater;
+ *     otherwise pull the most skilled operator from the station with the most spare capacity,
+ *     but only if that station keeps at least one other operator.
+ *  2. Put any remaining floaters onto the current slowest station.
+ *  3. Move whole helpers from multi-operator stations with spare capacity to the slowest
+ *     station while the line output keeps improving.
+ */
+function supervisorRuleOfThumb(
+  line: ProductionLine,
+  effective: ReturnType<typeof applyShocks>,
+  repaired: Assignment[],
+  shiftSec: number
+): { assignments: Assignment[]; moves: RebalanceMove[] } {
+  const operatorById = new Map(line.operators.map((op) => [op.id, op]));
+  let assignments = repaired.map((a) => ({ ...a }));
+  const moves: RebalanceMove[] = [];
+
+  const byOperator = (list: Assignment[]): Map<string, Assignment[]> => {
+    const map = new Map<string, Assignment[]>();
+    for (const a of list) {
+      const entry = map.get(a.operatorId) ?? [];
+      entry.push(a);
+      map.set(a.operatorId, entry);
+    }
+    return map;
+  };
+
+  const tryMove = (
+    targetOpId: string,
+    reqType: MachineType,
+    cap: CapacityResult,
+    allowDonors: boolean,
+    reasonPrefix: string,
+    allowFloaters = true,
+    requireGainOver: number | null = null
+  ): boolean => {
+    const assignsByOp = byOperator(assignments);
+    const skillOf = (id: string): number => operatorById.get(id)?.skills[reqType] ?? 0;
+
+    const floaters = allowFloaters
+      ? line.operators
+          .filter((op) => effective.presentOperatorIds.has(op.id) && !assignsByOp.has(op.id))
+          .filter((op) => skillOf(op.id) >= MIN_SKILL)
+          .sort((a, b) => skillOf(b.id) - skillOf(a.id) || compareIdsAsc(a.id, b.id))
+      : [];
+
+    const donors = allowDonors
+      ? line.operators
+          .filter((op) => {
+            if (!effective.presentOperatorIds.has(op.id) || skillOf(op.id) < MIN_SKILL) return false;
+            const list = assignsByOp.get(op.id);
+            if (!list || list.length !== 1) return false;
+            const a = list[0]!;
+            if ((a.share ?? 1) < 0.99 || a.operationId === targetOpId) return false;
+            return (cap.perOperation[a.operationId]?.stations ?? 0) > 1.05;
+          })
+          .sort((a, b) => {
+            const rateA = cap.perOperation[assignsByOp.get(a.id)![0]!.operationId]?.piecesPerHour ?? 0;
+            const rateB = cap.perOperation[assignsByOp.get(b.id)![0]!.operationId]?.piecesPerHour ?? 0;
+            return rateB - rateA || skillOf(b.id) - skillOf(a.id) || compareIdsAsc(a.id, b.id);
+          })
+      : [];
+
+    for (const candidate of [...floaters, ...donors]) {
+      const existing = assignsByOp.get(candidate.id)?.[0];
+      const used = new Set(assignments.map((a) => a.machineId));
+      if (existing) used.delete(existing.machineId);
+      const machineId = findLowestFreeMachine(line, reqType, used, effective.downWindows, shiftSec);
+      if (!machineId) continue;
+
+      const nextAssignments = assignments
+        .filter((a) => a.operatorId !== candidate.id)
+        .concat({ operatorId: candidate.id, operationId: targetOpId, machineId });
+      if (requireGainOver !== null) {
+        const trial = computeCapacity(cloneLineWithAssignments(line, nextAssignments), effective);
+        if (trial.linePiecesPerHour <= requireGainOver + 0.5) continue;
+      }
+      assignments = nextAssignments;
+      const opName = line.style.operations.find((o) => o.id === targetOpId)?.name ?? targetOpId;
+      moves.push({
+        kind: 'REASSIGN',
+        operatorId: candidate.id,
+        fromOperationId: existing?.operationId ?? null,
+        toOperationId: targetOpId,
+        fromMachineId: existing?.machineId ?? null,
+        toMachineId: machineId,
+        reason: `${reasonPrefix}: ${candidate.name || candidate.id} (${reqType} ${Math.round(skillOf(candidate.id) * 100)}%) moved to ${opName} on ${machineId}.`,
+      });
+      return true;
+    }
+    return false;
+  };
+
+  // 1. Fill vacant operations in sewing sequence.
+  const unfillable = new Set<string>();
+  for (let guard = 0; guard < line.style.operations.length * 2; guard++) {
+    const cap = computeCapacity(cloneLineWithAssignments(line, assignments), effective);
+    const vacant = line.style.operations.find(
+      (op) => !unfillable.has(op.id) && (cap.perOperation[op.id]?.piecesPerHour ?? 0) < 1e-9
+    );
+    if (!vacant) break;
+    if (!tryMove(vacant.id, vacant.machineType, cap, true, 'Supervisor rule — fill vacant station')) {
+      unfillable.add(vacant.id);
+    }
+  }
+
+  // 2. Remaining floaters go to the slowest station, one at a time.
+  for (let guard = 0; guard < line.operators.length; guard++) {
+    const cap = computeCapacity(cloneLineWithAssignments(line, assignments), effective);
+    if (cap.linePiecesPerHour < 1e-9) break;
+    const bottleneck = line.style.operations.find((op) => op.id === cap.bottleneckOperationId);
+    if (!bottleneck) break;
+    if (!tryMove(bottleneck.id, bottleneck.machineType, cap, false, 'Supervisor rule — floater to slowest station')) {
+      break;
+    }
+  }
+
+  // 3. Move one whole operator at a time from the station with the most spare capacity
+  //    (multi-operator stations only) to the slowest station, while line output improves.
+  for (let guard = 0; guard < line.operators.length; guard++) {
+    const cap = computeCapacity(cloneLineWithAssignments(line, assignments), effective);
+    if (cap.linePiecesPerHour < 1e-9) break;
+    const bottleneck = line.style.operations.find((op) => op.id === cap.bottleneckOperationId);
+    if (!bottleneck) break;
+    if (
+      !tryMove(
+        bottleneck.id,
+        bottleneck.machineType,
+        cap,
+        true,
+        'Supervisor rule — move helper from fastest station to slowest',
+        false,
+        cap.linePiecesPerHour
+      )
+    ) {
+      break;
+    }
+  }
+
+  return { assignments, moves };
 }
 
 /**
@@ -215,6 +375,13 @@ export function rebalance(
   const naiveLine = cloneLineWithAssignments(line, assignments);
   const naiveCap = repairMoves.length === 0 ? beforeCap : computeCapacity(naiveLine, effective);
   const naiveSim = repairMoves.length === 0 ? beforeSim : simulateShift(naiveLine, shocks);
+
+  const supervisor = supervisorRuleOfThumb(line, effective, assignments, shiftSec);
+  const supervisorMoves = [...repairMoves.map((m) => ({ ...m })), ...supervisor.moves];
+  const supervisorLine =
+    supervisor.moves.length === 0 ? naiveLine : cloneLineWithAssignments(line, supervisor.assignments);
+  const supervisorCap = supervisor.moves.length === 0 ? naiveCap : computeCapacity(supervisorLine, effective);
+  const supervisorSim = supervisor.moves.length === 0 ? naiveSim : simulateShift(supervisorLine, shocks);
 
   // 3. Improve loop: Phase A = full reassign/unassigned; Phase B = GSD Couple O:P (multi-operation sharing).
   for (let iter = 0; iter < maxIterations; iter++) {
@@ -597,9 +764,18 @@ export function rebalance(
   }
 
   const hasImproveMoves = moves.length > repairMoves.length;
-  const finalLine = hasImproveMoves ? cloneLineWithAssignments(line, assignments) : naiveLine;
-  const afterCap = hasImproveMoves ? computeCapacity(finalLine, effective) : naiveCap;
-  const afterSim = hasImproveMoves ? simulateShift(finalLine, shocks) : naiveSim;
+  let finalLine = hasImproveMoves ? cloneLineWithAssignments(line, assignments) : naiveLine;
+  let afterCap = hasImproveMoves ? computeCapacity(finalLine, effective) : naiveCap;
+  let afterSim = hasImproveMoves ? simulateShift(finalLine, shocks) : naiveSim;
+  let finalMoves = moves;
+
+  // Never recommend a plan that simulates worse than the supervisor rule of thumb.
+  if (supervisorSim.outputPerHour > afterSim.outputPerHour + 1e-9) {
+    finalLine = supervisorLine;
+    afterCap = supervisorCap;
+    afterSim = supervisorSim;
+    finalMoves = supervisorMoves;
+  }
 
   const outputGainVsNaivePerHour = afterSim.outputPerHour - naiveSim.outputPerHour;
   const outputGainVsNaivePct =
@@ -607,6 +783,12 @@ export function rebalance(
       ? ((afterSim.outputPerHour - naiveSim.outputPerHour) / naiveSim.outputPerHour) * 100
       : null;
   const waitPctDropVsNaive = naiveSim.operatorWaitPct - afterSim.operatorWaitPct;
+  const outputGainVsSupervisorPerHour = afterSim.outputPerHour - supervisorSim.outputPerHour;
+  const outputGainVsSupervisorPct =
+    supervisorSim.outputPerHour > 0
+      ? ((afterSim.outputPerHour - supervisorSim.outputPerHour) / supervisorSim.outputPerHour) * 100
+      : null;
+  const waitPctDropVsSupervisor = supervisorSim.operatorWaitPct - afterSim.operatorWaitPct;
 
   return {
     before: { capacity: beforeCap, sim: beforeSim },
@@ -616,12 +798,21 @@ export function rebalance(
       sim: naiveSim,
       moves: repairMoves,
     },
+    supervisorFix: {
+      line: supervisorLine,
+      capacity: supervisorCap,
+      sim: supervisorSim,
+      moves: supervisorMoves,
+    },
     after: { line: finalLine, capacity: afterCap, sim: afterSim },
-    moves,
+    moves: finalMoves,
     outputGainPerHour: afterSim.outputPerHour - beforeSim.outputPerHour,
     waitPctDrop: beforeSim.operatorWaitPct - afterSim.operatorWaitPct,
     outputGainVsNaivePerHour,
     outputGainVsNaivePct,
     waitPctDropVsNaive,
+    outputGainVsSupervisorPerHour,
+    outputGainVsSupervisorPct,
+    waitPctDropVsSupervisor,
   };
 }

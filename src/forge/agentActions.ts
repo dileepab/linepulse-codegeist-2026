@@ -142,8 +142,16 @@ export function evaluateScenario(
   const afterEcon = computeShiftEconomics(plan.after.line, plan.after.sim, effective.presentOperatorIds, state.payroll);
   const econDiff = compareEconomics(beforeEcon, afterEcon);
   const econDiffVsNaive = compareEconomics(naiveEcon, afterEcon);
+  const supervisorEcon = computeShiftEconomics(
+    plan.supervisorFix.line,
+    plan.supervisorFix.sim,
+    effective.presentOperatorIds,
+    state.payroll
+  );
+  const econDiffVsSupervisor = compareEconomics(supervisorEcon, afterEcon);
   const beforePoRisk = assessPo(po, plan.before.sim.outputPerHour, today);
   const naivePoRisk = assessPo(po, plan.naiveFix.sim.outputPerHour, today);
+  const supervisorPoRisk = assessPo(po, plan.supervisorFix.sim.outputPerHour, today);
   const afterPoRisk = assessPo(po, plan.after.sim.outputPerHour, today);
 
   return {
@@ -159,8 +167,11 @@ export function evaluateScenario(
     afterEcon,
     econDiff,
     econDiffVsNaive,
+    supervisorEcon,
+    econDiffVsSupervisor,
     beforePoRisk,
     naivePoRisk,
+    supervisorPoRisk,
     afterPoRisk,
   };
 }
@@ -272,6 +283,21 @@ export async function rovoGetPoStatus(payload?: ActionRequestPayload, context?: 
       extraShiftPieces: evalResult.econDiffVsNaive.extraPieces,
       extraFobRevenueUsd: evalResult.econDiffVsNaive.extraRevenueUSD,
     },
+    supervisorRuleOfThumbFix: {
+      description:
+        'Whole-operator moves a floor supervisor would make by hand (fill vacant stations, move helpers to the slowest station); no Couple O:P splitting.',
+      outputPerHour: evalResult.plan.supervisorFix.sim.outputPerHour,
+      shiftTotalPieces: evalResult.plan.supervisorFix.sim.totalOutput,
+      operatorWaitPct: evalResult.plan.supervisorFix.sim.operatorWaitPct,
+      bottleneckOperationId: evalResult.plan.supervisorFix.sim.bottleneckOperationId,
+      poRiskStatus: evalResult.supervisorPoRisk.status,
+    },
+    gainVsSupervisorRule: {
+      extraOutputPerHour: evalResult.plan.outputGainVsSupervisorPerHour,
+      gainPct: evalResult.plan.outputGainVsSupervisorPct,
+      waitPctDrop: evalResult.plan.waitPctDropVsSupervisor,
+      extraShiftPieces: evalResult.econDiffVsSupervisor.extraPieces,
+    },
     withRecommendedRebalance: {
       outputPerHour: evalResult.plan.after.sim.outputPerHour,
       shiftTotalPieces: evalResult.plan.after.sim.totalOutput,
@@ -377,6 +403,21 @@ export async function rovoSimulateShock(payload?: ActionRequestPayload, context?
       waitPctDrop: evalResult.plan.waitPctDropVsNaive,
       extraShiftPieces: evalResult.econDiffVsNaive.extraPieces,
       extraFobRevenueUsd: evalResult.econDiffVsNaive.extraRevenueUSD,
+    },
+    supervisorRuleOfThumbFix: {
+      description:
+        'Whole-operator moves a floor supervisor would make by hand (fill vacant stations, move helpers to the slowest station); no Couple O:P splitting.',
+      outputPerHour: evalResult.plan.supervisorFix.sim.outputPerHour,
+      shiftTotalPieces: evalResult.plan.supervisorFix.sim.totalOutput,
+      operatorWaitPct: evalResult.plan.supervisorFix.sim.operatorWaitPct,
+      bottleneckOperationId: evalResult.plan.supervisorFix.sim.bottleneckOperationId,
+      poRiskStatus: evalResult.supervisorPoRisk.status,
+    },
+    gainVsSupervisorRule: {
+      extraOutputPerHour: evalResult.plan.outputGainVsSupervisorPerHour,
+      gainPct: evalResult.plan.outputGainVsSupervisorPct,
+      waitPctDrop: evalResult.plan.waitPctDropVsSupervisor,
+      extraShiftPieces: evalResult.econDiffVsSupervisor.extraPieces,
     },
     afterRebalance: {
       outputPerHour: evalResult.plan.after.sim.outputPerHour,

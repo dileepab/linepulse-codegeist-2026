@@ -33,7 +33,7 @@
   <text x="879" y="53" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11.5" font-weight="700" fill="#79F2C0">100% RUNS ON ATLASSIAN</text>
 
   <rect x="986" y="35" width="178" height="28" rx="14" fill="#172B4D" stroke="#4C9AFF" stroke-width="1.2"/>
-  <text x="1075" y="53" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11.5" font-weight="700" fill="#B3D4FF">66 VITEST SPECS · NODE 24</text>
+  <text x="1075" y="53" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11.5" font-weight="700" fill="#B3D4FF">73 VITEST SPECS · NODE 24</text>
 
   <!-- COLUMN 1: JIRA FLOOR DISRUPTION -->
   <g filter="url(#cardShadow)">
@@ -148,18 +148,21 @@
   <rect x="848" y="114" width="174" height="22" rx="6" fill="#0052CC" fill-opacity="0.35" stroke="#4C9AFF" stroke-width="1"/>
   <text x="935" y="129" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10.5" font-weight="700" fill="#B3D4FF">3 · OUTPUT &amp; ROVO / MCP</text>
   <text x="848" y="160" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="16" font-weight="700" fill="#FFFFFF">Verified Output Recovery</text>
-  <text x="848" y="179" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="12" fill="#97A0AF">Line A Shocked Benchmark (+67% vs Naive)</text>
+  <text x="848" y="179" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="12" fill="#97A0AF">Line A: +11% vs Supervisor Rule · +67% vs Naive</text>
 
   <!-- Bar Comparison -->
   <rect x="848" y="194" width="300" height="122" rx="8" fill="#091E42" stroke="#2684FF" stroke-opacity="0.3"/>
-  <text x="862" y="215" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11" fill="#FF8F73">Raw Shock: 0.0 pcs/h (Line Stalled)</text>
-  <rect x="862" y="221" width="14" height="10" rx="4" fill="#FF5630"/>
+  <text x="862" y="212" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11" fill="#FF8F73">Raw Shock: 0.0 pcs/h (Line Stalled)</text>
+  <rect x="862" y="217" width="14" height="8" rx="4" fill="#FF5630"/>
 
-  <text x="862" y="249" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11" fill="#FFE380">Naive Machine Swap: 59.4 pcs/h (LATE)</text>
-  <rect x="862" y="255" width="162" height="10" rx="4" fill="url(#amberBar)"/>
+  <text x="862" y="238" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11" fill="#FFE380">Naive Machine Swap: 59.4 pcs/h (LATE)</text>
+  <rect x="862" y="243" width="162" height="8" rx="4" fill="url(#amberBar)"/>
 
-  <text x="862" y="284" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11.5" font-weight="700" fill="#79F2C0">LinePulse Rebalance: 99.0 pcs/h (ON_TRACK)</text>
-  <rect x="862" y="291" width="270" height="12" rx="5" fill="url(#greenBar)"/>
+  <text x="862" y="264" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11" fill="#B3D4FF">Supervisor Rule of Thumb: 89.0 pcs/h</text>
+  <rect x="862" y="269" width="243" height="8" rx="4" fill="#4C9AFF"/>
+
+  <text x="862" y="292" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11.5" font-weight="700" fill="#79F2C0">LinePulse Rebalance: 99.0 pcs/h (ON_TRACK)</text>
+  <rect x="862" y="298" width="270" height="10" rx="5" fill="url(#greenBar)"/>
 
   <!-- Real GSD Benchmarks -->
   <rect x="848" y="326" width="300" height="58" rx="8" fill="#172B4D" stroke="#36B37E" stroke-opacity="0.45"/>
