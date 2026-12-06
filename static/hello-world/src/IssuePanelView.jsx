@@ -2,6 +2,7 @@ import React, { useRef, useState } from 'react';
 import FloorSheetDialog from './FloorSheetDialog';
 import { CURRENCY_OPTIONS, formatMoney, riskBadgeClass } from './formatUtils';
 import InfoTip from './InfoTip';
+import LinePulseLogo from './LinePulseLogo';
 
 export default function IssuePanelView({
   data,
@@ -46,12 +47,15 @@ export default function IssuePanelView({
   return (
     <div className="lp-shell lp-issue-shell">
       <div className="lp-banner" style={{ marginBottom: '12px' }}>
-        <div>
-          <strong>LinePulse Issue Twin</strong> · <code>{issueKey}</code>{' '}
-          {ctx.isPoIssue && <span className="lp-badge lp-badge-blue">Export PO</span>}
-          {ctx.isDisruption && <span className="lp-badge lp-badge-red">Floor Shock</span>}
-          <div className="lp-kpi-sub" style={{ marginTop: '2px' }}>
-            {ctx.lineName} ({data.activeLine.dataSource} data)
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+          <LinePulseLogo size={30} />
+          <div>
+            <strong>LinePulse Issue Twin</strong> · <code>{issueKey}</code>{' '}
+            {ctx.isPoIssue && <span className="lp-badge lp-badge-blue">Export PO</span>}
+            {ctx.isDisruption && <span className="lp-badge lp-badge-red">Floor Shock</span>}
+            <div className="lp-kpi-sub" style={{ marginTop: '2px' }}>
+              {ctx.lineName} ({data.activeLine.dataSource} data)
+            </div>
           </div>
         </div>
         <div className="lp-controls">

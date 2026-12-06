@@ -8,6 +8,7 @@ import GlossaryDialog from './GlossaryDialog';
 import HandoverTab from './HandoverTab';
 import InfoTip from './InfoTip';
 import IssuePanelView from './IssuePanelView';
+import LinePulseLogo from './LinePulseLogo';
 import OperatorMatrixTab from './OperatorMatrixTab';
 import ULineLayout from './ULineLayout';
 
@@ -278,17 +279,20 @@ function App() {
   return (
     <div className="lp-shell">
       <div className="lp-header">
-        <div>
-          <div className="lp-title-row">
-            <h1 className="lp-title">LinePulse Execution Twin</h1>
-            <span className={`lp-badge ${isRealGsd ? 'lp-badge-green' : 'lp-badge-blue'}`}>
-              {isRealGsd ? 'Anonymized Real GSD Data' : 'Representative Data'}
-            </span>
-            <InfoTip term="dataSource" />
+        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+          <LinePulseLogo size={38} />
+          <div>
+            <div className="lp-title-row">
+              <h1 className="lp-title">LinePulse Execution Twin</h1>
+              <span className={`lp-badge ${isRealGsd ? 'lp-badge-green' : 'lp-badge-blue'}`}>
+                {isRealGsd ? 'Anonymized Real GSD Data' : 'Representative Data'}
+              </span>
+              <InfoTip term="dataSource" />
+            </div>
+            <p className="lp-subtitle">
+              GSD Sewing Line Simulator, Couple O:P Multi-Operation Balancer, U-Line Layout &amp; Jira Sync
+            </p>
           </div>
-          <p className="lp-subtitle">
-            GSD Sewing Line Simulator, Couple O:P Multi-Operation Balancer, U-Line Layout &amp; Jira Sync
-          </p>
         </div>
 
         <div className="lp-controls">

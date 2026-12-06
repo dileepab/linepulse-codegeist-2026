@@ -12,12 +12,14 @@ modules:
       resource: main
       resolver:
         function: resolver
+      icon: resource:assets;linepulse-icon.svg
   jira:projectPage:
     - key: linepulse-project-page
       title: LinePulse
       resource: main
       resolver:
         function: resolver
+      icon: resource:assets;linepulse-icon.svg
   jira:issuePanel:
     - key: linepulse-issue-panel
       title: LinePulse Floor Twin

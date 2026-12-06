@@ -2,6 +2,7 @@ import React, { forwardRef, useCallback, useEffect, useMemo, useRef, useState } 
 import ReactDOM from 'react-dom';
 import { router } from '@forge/bridge';
 import { formatMoney } from './formatUtils';
+import LinePulseLogo from './LinePulseLogo';
 import { buildQrSvgData } from './qrSvg';
 
 function QrCodeSvg({ text, size = 40, title }) {
@@ -785,11 +786,14 @@ const FloorSheetDialog = forwardRef(function FloorSheetDialog(
     <>
       {/* Crisp Single-Line Top Industrial Brand Bar */}
       <div className="lp-gsd-brandbar">
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+          <LinePulseLogo size={14} />
           <span>LINEPULSE · GSD INDUSTRIAL ENGINEERING SHEET</span>
-          <span>
-            {editionLabel} · {po.id} ({viewPoRisk.status})
-          </span>
-        </div>
+        </span>
+        <span>
+          {editionLabel} · {po.id} ({viewPoRisk.status})
+        </span>
+      </div>
 
         {/* 3-Column GSD Header Block */}
         <div className="lp-gsd-hdr-grid">
