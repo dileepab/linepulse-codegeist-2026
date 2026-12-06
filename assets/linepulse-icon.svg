@@ -1,5 +1,14 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none">
-  <rect x="2" y="2" width="20" height="20" rx="5" fill="#0052CC"/>
-  <path d="M5 13H8.5L10.5 7.5L13.5 16.5L15.5 11.5H19" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-  <circle cx="19" cy="11.5" r="1.5" fill="#36B37E"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="lpBg" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#091E42"/>
+      <stop offset="55%" stop-color="#0747A6"/>
+      <stop offset="100%" stop-color="#0052CC"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="url(#lpBg)"/>
+  <rect x="4.5" y="4.5" width="55" height="55" rx="11.5" stroke="#4C9AFF" stroke-opacity="0.45" stroke-width="1.5"/>
+  <path d="M15 20H43C48.5228 20 53 24.4772 53 30V34C53 39.5228 48.5228 44 43 44H15" stroke="#4C9AFF" stroke-opacity="0.45" stroke-width="3" stroke-linecap="round" stroke-dasharray="4 4"/>
+  <path d="M12 34H21L26.5 19L34 45L39.5 29L44 34H50" stroke="#FFFFFF" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="50" cy="34" r="4.5" fill="#36B37E" stroke="#FFFFFF" stroke-width="1.8"/>
 </svg>
