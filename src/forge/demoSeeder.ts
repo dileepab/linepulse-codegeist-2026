@@ -16,6 +16,7 @@ import {
   issueExists,
   postIssueComment,
 } from './jiraContext';
+import { buildRiskAlertAdf } from './richAdf';
 import { computeAlertHash } from './shockParser';
 import {
   createInitialPlantState,
@@ -114,7 +115,7 @@ export async function seedEnterpriseDemo(
   const diff = compareEconomics(beforeEcon, afterEcon);
   const afterRisk = assessPo(state.po, plan.after.sim.outputPerHour, todayDate);
 
-  const commentLines = buildRiskAlertComment({
+  const alertParams = {
     triggerIssueKey: shockIssue.key,
     lineName: targetLine.name,
     po: state.po,
@@ -123,9 +124,13 @@ export async function seedEnterpriseDemo(
     todayDate,
     extraPieces: diff.extraPieces,
     extraRevenueUsd: diff.extraRevenueUSD,
-  });
+    currency: state.currency,
+    fxLkrPerUsd: state.payroll.fxLkrPerUsd,
+  };
+  const commentLines = buildRiskAlertComment(alertParams);
+  const alertAdf = buildRiskAlertAdf(alertParams);
 
-  await postIssueComment(poIssue.key, commentLines);
+  await postIssueComment(poIssue.key, commentLines, alertAdf);
 
   state.seeded = {
     projectKey,

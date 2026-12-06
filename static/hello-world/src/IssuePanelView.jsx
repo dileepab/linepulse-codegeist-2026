@@ -1,18 +1,35 @@
-import React from 'react';
-import { riskBadgeClass } from './formatUtils';
+import React, { useRef, useState } from 'react';
+import FloorSheetDialog from './FloorSheetDialog';
+import { CURRENCY_OPTIONS, formatMoney, riskBadgeClass } from './formatUtils';
 import InfoTip from './InfoTip';
 
 export default function IssuePanelView({
   data,
+  siteUrl = '',
   busy,
   error,
   actionNotice,
+  onSetCurrency,
   onPostPlan,
   onApplyRebalance,
   onPostHandover,
   onRefresh,
 }) {
+  const floorSheetRef = useRef(null);
+  const [sheetMode, setSheetMode] = useState('after');
   const ctx = data.issueContext;
+
+  const openSheet = (mode = 'after') => {
+    setSheetMode(mode);
+    const dlg = floorSheetRef.current;
+    if (!dlg) return;
+    if (typeof dlg.showModal === 'function') {
+      if (!dlg.open) dlg.showModal();
+    } else {
+      dlg.setAttribute('open', '');
+    }
+  };
+
   if (!ctx) {
     return (
       <div className="lp-shell lp-issue-shell">
@@ -22,6 +39,9 @@ export default function IssuePanelView({
   }
 
   const issueKey = ctx.issueKey;
+  const currency = data.currency || 'USD';
+  const fx = data.payroll?.fxLkrPerUsd || 305;
+  const extraRevenueLkr = Number(ctx.extraRevenueUsd || 0) * fx;
 
   return (
     <div className="lp-shell lp-issue-shell">
@@ -34,14 +54,50 @@ export default function IssuePanelView({
             {ctx.lineName} ({data.activeLine.dataSource} data)
           </div>
         </div>
-        <button type="button" className="lp-btn" disabled={busy} onClick={onRefresh}>
-          Refresh
-        </button>
+        <div className="lp-controls">
+          {onSetCurrency && (
+            <select
+              className="lp-select"
+              value={currency}
+              disabled={busy}
+              aria-label="Select issue panel currency"
+              onChange={(e) => onSetCurrency(e.target.value)}
+            >
+              {CURRENCY_OPTIONS.map((c) => (
+                <option key={c.code} value={c.code}>
+                  {c.label}
+                </option>
+              ))}
+            </select>
+          )}
+          <button
+            type="button"
+            className="lp-btn"
+            onClick={() => openSheet('after')}
+            aria-haspopup="dialog"
+          >
+            Print Floor Sheet
+          </button>
+          <button
+            type="button"
+            className="lp-btn"
+            onClick={() => openSheet('qr')}
+            aria-haspopup="dialog"
+          >
+            Machine QR
+          </button>
+          <button type="button" className="lp-btn" disabled={busy} onClick={onRefresh}>
+            Refresh
+          </button>
+        </div>
       </div>
 
       {error && <div className="lp-error">{error}</div>}
       {actionNotice && (
-        <div className="lp-badge lp-badge-green" style={{ display: 'block', padding: '8px 12px', marginBottom: '10px', textTransform: 'none' }}>
+        <div
+          className="lp-badge lp-badge-green"
+          style={{ display: 'block', padding: '8px 12px', marginBottom: '10px', textTransform: 'none' }}
+        >
           {actionNotice}
         </div>
       )}
@@ -62,7 +118,9 @@ export default function IssuePanelView({
                     ? ` · Supervisor rule: ${ctx.supervisorOutputPerHour.toFixed(1)} pcs/h`
                     : ` (${ctx.naivePoRisk || ''})`
                 }${
-                  ctx.gainVsSupervisorPct !== null && ctx.gainVsSupervisorPct !== undefined && ctx.gainVsSupervisorPct > 0.5
+                  ctx.gainVsSupervisorPct !== null &&
+                  ctx.gainVsSupervisorPct !== undefined &&
+                  ctx.gainVsSupervisorPct > 0.5
                     ? ` · +${ctx.gainVsSupervisorPct.toFixed(0)}% vs supervisor`
                     : ctx.gainVsNaivePct !== null && ctx.gainVsNaivePct > 0.5
                       ? ` · +${ctx.gainVsNaivePct.toFixed(0)}% vs naive`
@@ -94,7 +152,9 @@ export default function IssuePanelView({
             <span className={riskBadgeClass(ctx.beforePoRisk)}>{ctx.beforePoRisk}</span> →{' '}
             <span className={riskBadgeClass(ctx.afterPoRisk)}>{ctx.afterPoRisk}</span>
           </div>
-          <div className="lp-kpi-sub">+${ctx.extraRevenueUsd.toFixed(2)} USD FOB</div>
+          <div className="lp-kpi-sub">
+            +{formatMoney(extraRevenueLkr, currency, fx)} FOB ({currency})
+          </div>
         </div>
       </div>
 
@@ -135,12 +195,29 @@ export default function IssuePanelView({
           </div>
         ) : (
           ctx.moves.map((m, idx) => (
-            <div key={`${m.operatorId}-${idx}`} className="lp-move-item">
-              <strong>{m.kind}</strong>: {m.reason}
+            <div
+              key={`${m.operatorId}-${idx}`}
+              className={`lp-move-item ${m.kind === 'COUPLE' ? 'couple' : ''}`}
+            >
+              {m.kind === 'COUPLE' ? (
+                <span className="lp-badge lp-badge-purple" style={{ marginRight: '6px' }}>
+                  COUPLE O:P
+                </span>
+              ) : (
+                <strong>{m.kind}: </strong>
+              )}
+              {m.reason}
             </div>
           ))
         )}
       </div>
+
+      <FloorSheetDialog
+        ref={floorSheetRef}
+        data={data}
+        siteUrl={siteUrl}
+        initialMode={sheetMode}
+      />
     </div>
   );
 }

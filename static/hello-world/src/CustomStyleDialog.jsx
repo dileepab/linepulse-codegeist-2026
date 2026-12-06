@@ -15,47 +15,79 @@ const MACHINE_CODES = [
 ];
 
 const SAMPLE_POLO_OPS = [
-  { name: 'Fuse collar & cuff interlining', machineCode: 'MANU', smvMin: 0.24 },
-  { name: 'Attach pocket to front panel', machineCode: 'SNLS', smvMin: 0.42 },
-  { name: 'Join placket to front', machineCode: 'SNLS', smvMin: 0.56 },
-  { name: 'Join shoulder seams', machineCode: 'OL2N', smvMin: 0.31 },
-  { name: 'Set sleeves (armhole overlock)', machineCode: 'OL2N', smvMin: 0.52 },
-  { name: 'Attach collar + collar topstitch', machineCode: 'SNLS', smvMin: 0.64 },
-  { name: 'Close side seams with care label', machineCode: 'OL2N', smvMin: 0.48 },
-  { name: 'Hem bottom & sleeve openings', machineCode: 'FLFB', smvMin: 0.41 },
-  { name: 'Bar-tack placket box (x2)', machineCode: 'BTMC', smvMin: 0.28 },
-  { name: 'Final trim, QC check & polybag pack', machineCode: 'QC', smvMin: 0.62 },
+  { desNo: '50', name: 'Fuse collar & cuff interlining', machineCode: 'MANU', smvMin: 0.24, attachment: 'HEAT FUSING JIG' },
+  { desNo: '70', name: 'Attach pocket to front panel', machineCode: 'SNLS', smvMin: 0.42, spcm: '6', attachment: 'EDGE GUIDE FOOT' },
+  { desNo: '90 100', name: 'Join placket to front', machineCode: 'SNLS', smvMin: 0.56, spcm: '6', attachment: '12MM PLACKET BINDER' },
+  { desNo: '110', name: 'Join shoulder seams', machineCode: 'OL2N', smvMin: 0.31, spcm: '6', bight: '5.0', attachment: 'TAPE FEEDER' },
+  { desNo: '130', name: 'Set sleeves (armhole overlock)', machineCode: 'OL2N', smvMin: 0.52, spcm: '6', bight: '5.0', attachment: '' },
+  { desNo: '150 160', name: 'Attach collar + collar topstitch', machineCode: 'SNLS', smvMin: 0.64, spcm: '6', attachment: 'C/R COMPENSATING FOOT' },
+  { desNo: '180', name: 'Close side seams with care label', machineCode: 'OL2N', smvMin: 0.48, spcm: '6', bight: '5.0', stitchNote: 'INSERT CARE LABEL' },
+  { desNo: '200', name: 'Hem bottom & sleeve openings', machineCode: 'FLFB', smvMin: 0.41, spcm: '6', bight: '5.6', attachment: '20MM SWING HEMMER' },
+  { desNo: '220', name: 'Bar-tack placket box (x2)', machineCode: 'BTMC', smvMin: 0.28, attachment: 'WITH 3D PLATE' },
+  { desNo: '240', name: 'Final trim, QC check & polybag pack', machineCode: 'QC', smvMin: 0.62, attachment: 'AQL GAUGE + POLYBAG' },
 ];
 
 const SAMPLE_PASTE_TEXT = SAMPLE_POLO_OPS.map(
-  (op, idx) => `${idx + 1}\t${op.name}\t${op.machineCode}\t${op.smvMin}`
+  (op, idx) => `${idx + 1}\t${op.name}\t${op.machineCode}\t${op.smvMin}\t${op.attachment || ''}`
 ).join('\n');
 
 function parseRowsClientSide(rawText) {
   const lines = (rawText || '')
     .split(/\r?\n/)
     .map((l) => l.trim())
-    .filter(Boolean);
+    .filter((l) => l && !l.startsWith('#'));
   const parsed = [];
   for (const line of lines) {
     const delim = line.includes('\t') ? '\t' : line.includes('|') ? '|' : ',';
     const cols = line.split(delim).map((c) => c.trim().replace(/^["']|["']$/g, ''));
     if (cols.length < 3) continue;
+    if (/^(sq|total)/i.test(cols[0] || '')) continue;
+
+    let desNo = '';
     let name = '';
+    let spcm = '';
     let machineCode = '';
+    let bight = '';
+    let attachment = '';
+    let stitchNote = '';
     let smvRaw = '';
-    if (cols.length >= 4 && (/^\d+$/.test(cols[0]) || (Number(cols[3]) > 0 && Number.isFinite(Number(cols[3]))))) {
+
+    if (cols.length >= 8 && Number.isFinite(Number(cols[7])) && Number(cols[7]) > 0) {
+      desNo = cols[1] || '';
+      name = cols[2] || '';
+      spcm = cols[3] || '';
+      machineCode = cols[4] || 'SNLS';
+      bight = cols[5] || '';
+      attachment = cols[6] || '';
+      smvRaw = cols[7] || '';
+      const lastCol = cols[cols.length - 1] || '';
+      if (cols.length >= 9 && lastCol && !Number.isFinite(Number(lastCol))) {
+        stitchNote = lastCol;
+      }
+    } else if (cols.length >= 4 && (/^\d+$/.test(cols[0]) || (Number(cols[3]) > 0 && Number.isFinite(Number(cols[3]))))) {
       name = cols[1] || '';
       machineCode = cols[2] || 'SNLS';
       smvRaw = cols[3] || '';
+      attachment = cols[4] || '';
+      stitchNote = cols[5] || '';
     } else {
       name = cols[0] || '';
       machineCode = cols[1] || 'SNLS';
       smvRaw = cols[2] || '';
+      attachment = cols[3] || '';
     }
     const smvMin = Number(smvRaw);
     if (!name || !Number.isFinite(smvMin) || smvMin <= 0) continue;
-    parsed.push({ name, machineCode: machineCode.toUpperCase(), smvMin });
+    parsed.push({
+      desNo,
+      name,
+      spcm,
+      machineCode: machineCode.toUpperCase(),
+      bight,
+      attachment,
+      stitchNote,
+      smvMin,
+    });
   }
   return parsed;
 }
@@ -133,7 +165,10 @@ const CustomStyleDialog = React.forwardRef(function CustomStyleDialog(
   };
 
   const addOp = () => {
-    setOps((prev) => [...prev, { name: `Operation ${prev.length + 1}`, machineCode: 'SNLS', smvMin: 0.35 }]);
+    setOps((prev) => [
+      ...prev,
+      { name: `Operation ${prev.length + 1}`, machineCode: 'SNLS', smvMin: 0.35, attachment: '' },
+    ]);
   };
 
   const addSpareItem = () => {
@@ -170,8 +205,13 @@ const CustomStyleDialog = React.forwardRef(function CustomStyleDialog(
     }
     const cleanOps = ops.map((op, i) => ({
       seqNo: i + 1,
+      ...(op.desNo ? { desNo: String(op.desNo).trim() } : {}),
       name: String(op.name || '').trim(),
+      ...(op.spcm ? { spcm: String(op.spcm).trim() } : {}),
       machineCode: String(op.machineCode || 'SNLS').trim(),
+      ...(op.bight ? { bight: String(op.bight).trim() } : {}),
+      ...(op.attachment ? { attachment: String(op.attachment).trim() } : {}),
+      ...(op.stitchNote ? { stitchNote: String(op.stitchNote).trim() } : {}),
       smvMin: Number(op.smvMin),
     }));
     const badOp = cleanOps.find((o) => !o.name || !Number.isFinite(o.smvMin) || o.smvMin <= 0);
@@ -302,7 +342,7 @@ const CustomStyleDialog = React.forwardRef(function CustomStyleDialog(
         {pasteOpen && (
           <div className="lp-card" style={{ marginBottom: '12px', background: '#fafbfc' }}>
             <div className="lp-kpi-label">
-              Paste Tab-Separated (Excel) or CSV Rows: SQ, Operation, M/C, SMV
+              Paste Excel / CSV Rows: <code>SQ, Operation, M/C, SMV[, Attachment]</code> or full 8-column GSD sheet
             </div>
             <textarea
               className="lp-textarea"
@@ -325,6 +365,7 @@ const CustomStyleDialog = React.forwardRef(function CustomStyleDialog(
               <th>Operation Name</th>
               <th>M/C Code</th>
               <th>SMV (min)</th>
+              <th>Attachment / Folder (opt.)</th>
               <th />
             </tr>
           </thead>
@@ -362,6 +403,15 @@ const CustomStyleDialog = React.forwardRef(function CustomStyleDialog(
                     max="60"
                     value={op.smvMin}
                     onChange={(e) => updateOp(idx, 'smvMin', e.target.value)}
+                  />
+                </td>
+                <td>
+                  <input
+                    className="lp-input"
+                    style={{ width: '100%' }}
+                    value={op.attachment || ''}
+                    placeholder="e.g. 3P INSETOR FOOT"
+                    onChange={(e) => updateOp(idx, 'attachment', e.target.value)}
                   />
                 </td>
                 <td>

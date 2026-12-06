@@ -19,6 +19,16 @@ export interface Operation {
   machineCode?: string;
   /** Optional 1-based GSD operation sequence number */
   seqNo?: number;
+  /** Optional GSD design/BOM reference code (e.g. "70 80", "100 110") */
+  desNo?: string;
+  /** Optional stitches per centimetre (SPCM), e.g. "6", "8", "12" */
+  spcm?: string;
+  /** Optional seam/stitch bight width in mm (e.g. "2.0", "3.0", "5.0") */
+  bight?: string;
+  /** Optional presser foot, folder, or guide attachment (e.g. "3P INSETOR FOOT", "E18-U9-SL+DIVISER") */
+  attachment?: string;
+  /** Optional stitch/construction remark (e.g. "3ST ZZAG", "NORMAL STITCH") */
+  stitchNote?: string;
   predecessors: string[];
   /** Default 0; valid range 0..0.5 */
   reworkRate?: number;

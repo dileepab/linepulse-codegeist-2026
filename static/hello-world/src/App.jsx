@@ -31,6 +31,8 @@ function App() {
   const [poQtyDraft, setPoQtyDraft] = useState('');
   const [poCutoffDraft, setPoCutoffDraft] = useState('');
   const [spareCode, setSpareCode] = useState('OL2N');
+  const [siteUrl, setSiteUrl] = useState('');
+  const [floorSheetMode, setFloorSheetMode] = useState('after');
   const glossaryRef = useRef(null);
   const customStyleRef = useRef(null);
   const floorSheetRef = useRef(null);
@@ -44,6 +46,11 @@ function App() {
       dlg.setAttribute('open', '');
     }
     window.scrollTo?.({ top: 0, behavior: 'smooth' });
+  };
+
+  const openFloorSheet = (mode = 'after') => {
+    setFloorSheetMode(mode);
+    openModalDialog(floorSheetRef);
   };
 
   const handleCreateCustomStyle = async (payload) => {
@@ -112,6 +119,9 @@ function App() {
         if (!cancelled) {
           setIsIssuePanel(issueMode);
           setPanelIssueKey(issueKey);
+          if (ctx && typeof ctx.siteUrl === 'string' && ctx.siteUrl) {
+            setSiteUrl(ctx.siteUrl.replace(/\/+$/, ''));
+          }
         }
         const initialFn = issueMode ? 'getIssuePanelContext' : 'getDashboardState';
         const res = await invoke(initialFn, issueKey ? { issueKey } : undefined);
@@ -144,10 +154,12 @@ function App() {
     return (
       <IssuePanelView
         data={data}
+        siteUrl={siteUrl || data.siteUrl || ''}
         busy={busy}
         error={error}
         actionNotice={actionNotice}
         onRefresh={() => callAction('getIssuePanelContext', { issueKey: panelIssueKey }, true)}
+        onSetCurrency={(nextCurrency) => callAction('setCurrency', { currency: nextCurrency }, true)}
         onPostPlan={(issueKey) => callAction('postIssuePlan', { issueKey }, true)}
         onApplyRebalance={(issueKey, lineId) => callAction('applyRebalance', { issueKey, lineId }, true)}
         onPostHandover={(issueKey, lineId) =>
@@ -349,10 +361,19 @@ function App() {
           <button
             type="button"
             className="lp-btn"
-            onClick={() => openModalDialog(floorSheetRef)}
+            onClick={() => openFloorSheet('after')}
             aria-haspopup="dialog"
           >
             Print Floor Sheet
+          </button>
+          <button
+            type="button"
+            className="lp-btn"
+            onClick={() => openFloorSheet('qr')}
+            aria-haspopup="dialog"
+            title="Print sewing machine QR labels for instant Jira breakdown logging"
+          >
+            Machine QR
           </button>
           <button
             type="button"
@@ -1031,7 +1052,12 @@ function App() {
         </>
       )}
       <GlossaryDialog ref={glossaryRef} />
-      <FloorSheetDialog ref={floorSheetRef} data={data} />
+      <FloorSheetDialog
+        ref={floorSheetRef}
+        data={data}
+        siteUrl={siteUrl || data.siteUrl || ''}
+        initialMode={floorSheetMode}
+      />
       <CustomStyleDialog
         ref={customStyleRef}
         busy={busy}

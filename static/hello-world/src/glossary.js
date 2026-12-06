@@ -10,17 +10,17 @@ export const GLOSSARY = [
   // 1. Preset & Style Basics
   {
     key: 'presetLabel',
-    term: 'Preset Button (e.g., GSD 1SN060A · Brief (8 Mo → 11 Ops))',
+    term: 'Preset Button (e.g., GSD-BRIEF-01 · Brief (8 Mo → 11 Ops))',
     category: 'Preset & Style Basics',
     short:
-      'Quick-switch preset format: GSD = standard method study, 1SN060A = anonymized garment style ID, Brief = product type, 8 Mo = 8 operators on the line, and 11 Ops = 11 sequential sewing operations.',
+      'Quick-switch preset format: GSD = standard method study, GSD-BRIEF-01 = anonymized garment style ID, Brief = product type, 8 Mo = 8 operators on the line, and 11 Ops = 11 sequential sewing operations.',
   },
   {
     key: 'styleCode',
-    term: 'Style Code (e.g., 1BRA001A, 1SN060A, 1BO012A)',
+    term: 'Style Code (e.g., GSD-BRA-01, GSD-BRIEF-01, GSD-BODY-01)',
     category: 'Preset & Style Basics',
     short:
-      'Anonymized factory style identifier showing garment family (BRA, SN brief, BO bodysuit) instead of proprietary buyer style numbers.',
+      'Anonymized factory style identifier showing garment family (BRA, BRIEF, BODY bodysuit) instead of proprietary buyer style numbers.',
   },
   {
     key: 'mo',
