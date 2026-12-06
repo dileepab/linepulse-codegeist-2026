@@ -1040,7 +1040,7 @@ dialog.lp-floorsheet-modal {
 
 .lp-gsd-hdr-grid {
   display: grid;
-  grid-template-columns: 1.2fr 0.95fr 1.15fr;
+  grid-template-columns: 1.15fr 1.14fr 1.03fr;
   border: 1.5px solid #172b4d;
   border-top: none;
   margin-bottom: 6px;
@@ -1073,11 +1073,12 @@ dialog.lp-floorsheet-modal {
 }
 
 .lp-gsd-hdr-title {
-  font-size: 12.5px;
+  font-size: 11px;
   font-weight: 900;
   text-decoration: underline;
   letter-spacing: 0.02em;
   color: #091e42;
+  white-space: nowrap;
 }
 
 .lp-gsd-kv-row {
@@ -1191,7 +1192,7 @@ dialog.lp-floorsheet-modal {
 
 .lp-gsd-layout-band {
   display: grid;
-  grid-template-columns: auto 1fr;
+  grid-template-columns: auto minmax(0, 1fr);
   gap: 14px;
   margin-top: 6px;
   padding: 7px 10px;
@@ -1205,20 +1206,30 @@ dialog.lp-floorsheet-modal {
   print-color-adjust: exact;
 }
 
+.lp-gsd-support-pane {
+  border-right: 1px dashed #97a0af;
+  padding-right: 12px;
+}
+
 @media screen and (max-width: 680px) {
   .lp-gsd-layout-band {
     grid-template-columns: 1fr;
+  }
+  .lp-gsd-support-pane {
+    border-right: none;
+    padding-right: 0;
   }
 }
 
 .lp-gsd-layout-sec-ttl {
   text-align: center;
   font-weight: 900;
-  font-size: 10px;
+  font-size: 9.5px;
   text-decoration: underline;
-  letter-spacing: 0.03em;
+  letter-spacing: 0.02em;
   margin-bottom: 5px;
   color: #091e42;
+  white-space: nowrap;
 }
 
 .lp-gsd-support-col {
@@ -1227,41 +1238,75 @@ dialog.lp-floorsheet-modal {
   align-items: stretch;
 }
 
+.lp-gsd-support-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 40px);
+  gap: 2px;
+}
+
+.lp-gsd-support-grid.cols-5 {
+  grid-template-columns: repeat(5, 36px);
+}
+
+.lp-gsd-support-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+}
+
+.lp-gsd-support-cell .lp-gsd-wbox {
+  border-right-width: 1.2px;
+}
+
 .lp-gsd-u-grid {
   display: grid;
-  grid-template-columns: 1fr auto;
-  column-gap: 6px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 5px;
   align-items: center;
+  width: 100%;
 }
 
 .lp-gsd-u-legs {
   display: flex;
   flex-direction: column;
-  align-items: flex-end;
+  align-items: stretch;
+  width: 100%;
   min-width: 0;
 }
 
 .lp-gsd-u-turn {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   padding-top: 12px;
+  flex-shrink: 0;
+}
+
+.lp-gsd-u-turn .lp-gsd-wbox-wrap {
+  width: 46px;
+  flex: 0 0 46px;
 }
 
 .lp-gsd-box-strip {
-  display: inline-flex;
+  display: flex;
   flex-wrap: nowrap;
   align-items: stretch;
   justify-content: flex-end;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
 }
 
 .lp-gsd-wbox-wrap {
   display: flex;
   flex-direction: column;
   align-items: center;
-  width: 54px;
-  flex: 0 1 54px;
-  min-width: 36px;
+  width: 52px;
+  flex: 0 1 52px;
+  min-width: 0;
+  overflow: hidden;
 }
 
 .lp-gsd-wbox-wp {
@@ -1535,16 +1580,18 @@ dialog.lp-floorsheet-modal {
     border-radius: 0;
   }
   .lp-gsd-hdr-grid {
-    grid-template-columns: 1.2fr 0.95fr 1.15fr !important;
+    grid-template-columns: 1.15fr 1.14fr 1.03fr !important;
     margin-bottom: 4px;
   }
   .lp-gsd-hdr-col {
     padding: 3px 6px;
     font-size: 8.3px;
     line-height: 1.25;
+    min-width: 0;
   }
   .lp-gsd-hdr-title {
-    font-size: 10.5px;
+    font-size: 9.6px;
+    white-space: nowrap;
   }
   .lp-gsd-ob-table {
     font-size: 8.2px;
@@ -1579,20 +1626,36 @@ dialog.lp-floorsheet-modal {
     line-height: 1.18;
   }
   .lp-gsd-layout-band {
-    grid-template-columns: auto 1fr !important;
-    gap: 10px;
+    grid-template-columns: auto minmax(0, 1fr) !important;
+    gap: 12px;
     margin-top: 5px;
     padding: 5px 7px;
-    overflow: visible !important;
+    overflow: hidden !important;
+  }
+  .lp-gsd-support-pane {
+    border-right: 1px dashed #97a0af;
+    padding-right: 9px;
+  }
+  .lp-gsd-support-grid {
+    grid-template-columns: repeat(4, 33px);
+    gap: 2px;
+  }
+  .lp-gsd-support-grid.cols-5 {
+    grid-template-columns: repeat(5, 30px);
   }
   .lp-gsd-layout-sec-ttl {
-    font-size: 8.6px;
+    font-size: 8.4px;
     margin-bottom: 3px;
+  }
+  .lp-gsd-u-turn .lp-gsd-wbox-wrap {
+    width: 38px;
+    flex: 0 0 38px;
   }
   .lp-gsd-wbox-wrap {
     width: 42px;
     flex: 0 1 42px;
-    min-width: 30px;
+    min-width: 0;
+    overflow: hidden;
   }
   .lp-gsd-wbox-wp {
     font-size: 7.2px;
