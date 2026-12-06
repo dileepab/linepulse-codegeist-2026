@@ -187,11 +187,11 @@ export const STANDALONE_PRINT_CSS = `
   html, body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; color: #091e42; margin: 0; padding: 0; font-size: 8.8px; background: #fff; }
   body { padding: 4mm; }
   .lp-gsd-brandbar { display: flex; justify-content: space-between; align-items: center; gap: 8px; background: #172b4d; color: #fff; padding: 3.5px 8px; font-size: 9px; font-weight: 800; letter-spacing: 0.03em; text-transform: uppercase; white-space: nowrap; }
-  .lp-gsd-hdr-grid { display: grid; grid-template-columns: 1.2fr 0.95fr 1.15fr; border: 1.5px solid #172b4d; border-top: none; margin-bottom: 5px; background: #fff; break-inside: avoid; }
-  .lp-gsd-hdr-col { padding: 3.5px 7px; border-right: 1px solid #172b4d; font-size: 8.5px; line-height: 1.3; }
+  .lp-gsd-hdr-grid { display: grid; grid-template-columns: 1.15fr 1.14fr 1.03fr; border: 1.5px solid #172b4d; border-top: none; margin-bottom: 5px; background: #fff; break-inside: avoid; }
+  .lp-gsd-hdr-col { padding: 3.5px 7px; border-right: 1px solid #172b4d; font-size: 8.5px; line-height: 1.3; min-width: 0; }
   .lp-gsd-hdr-col:last-child { border-right: none; }
-  .lp-gsd-hdr-center { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
-  .lp-gsd-hdr-title { font-size: 10.5px; font-weight: 900; text-decoration: underline; letter-spacing: 0.02em; color: #091e42; }
+  .lp-gsd-hdr-center { display: flex; flex-direction: row; align-items: center; justify-content: center; text-align: center; gap: 8px; }
+  .lp-gsd-hdr-title { font-size: 9.6px; font-weight: 900; text-decoration: underline; letter-spacing: 0.02em; color: #091e42; white-space: nowrap; }
   .lp-gsd-kv-row { display: flex; justify-content: space-between; gap: 6px; border-bottom: 1px dotted #dfe1e6; padding: 1px 0; }
   .lp-gsd-kv-row > strong { white-space: nowrap; }
   .lp-gsd-kv-row:last-child { border-bottom: none; }
@@ -206,14 +206,20 @@ export const STANDALONE_PRINT_CSS = `
   .lp-gsd-mini-tbl { width: 100%; border-collapse: collapse; font-size: 7.9px; }
   .lp-gsd-mini-tbl th, .lp-gsd-mini-tbl td { border: 1px solid #7a869a; padding: 1.5px 4px; line-height: 1.2; }
   .lp-gsd-target-100 { background: #a5adba !important; color: #091e42; font-weight: 900; }
-  .lp-gsd-layout-band { display: grid; grid-template-columns: auto 1fr; gap: 10px; margin-top: 5px; padding: 5px 8px; border: 1.2px solid #172b4d; background: #fafbfc; align-items: start; break-inside: avoid; page-break-inside: avoid; }
-  .lp-gsd-layout-sec-ttl { text-align: center; font-weight: 900; font-size: 8.8px; text-decoration: underline; letter-spacing: 0.03em; margin-bottom: 3px; color: #091e42; }
+  .lp-gsd-layout-band { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 12px; margin-top: 5px; padding: 5px 8px; border: 1.2px solid #172b4d; background: #fafbfc; align-items: start; break-inside: avoid; page-break-inside: avoid; }
+  .lp-gsd-support-pane { border-right: 1px dashed #97a0af; padding-right: 10px; }
+  .lp-gsd-layout-sec-ttl { text-align: center; font-weight: 900; font-size: 8.5px; text-decoration: underline; letter-spacing: 0.02em; margin-bottom: 3px; color: #091e42; white-space: nowrap; }
   .lp-gsd-support-col { display: inline-flex; flex-direction: column; align-items: stretch; }
-  .lp-gsd-u-grid { display: grid; grid-template-columns: 1fr auto; column-gap: 5px; align-items: center; }
-  .lp-gsd-u-legs { display: flex; flex-direction: column; align-items: flex-end; min-width: 0; }
-  .lp-gsd-u-turn { display: flex; align-items: center; gap: 4px; padding-top: 10px; }
-  .lp-gsd-box-strip { display: inline-flex; flex-wrap: nowrap; align-items: stretch; justify-content: flex-end; }
-  .lp-gsd-wbox-wrap { display: flex; flex-direction: column; align-items: center; width: 43px; flex: 0 1 43px; min-width: 30px; }
+  .lp-gsd-support-grid { display: grid; grid-template-columns: repeat(4, 33px); gap: 2px; }
+  .lp-gsd-support-grid.cols-5 { grid-template-columns: repeat(5, 31px); }
+  .lp-gsd-support-cell { display: flex; flex-direction: column; align-items: center; width: 100%; min-width: 0; }
+  .lp-gsd-support-cell .lp-gsd-wbox { border-right-width: 1.2px; min-height: 33px; }
+  .lp-gsd-u-grid { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 4px; align-items: center; width: 100%; }
+  .lp-gsd-u-legs { display: flex; flex-direction: column; align-items: stretch; width: 100%; min-width: 0; }
+  .lp-gsd-u-turn { display: flex; align-items: center; gap: 3px; padding-top: 10px; flex-shrink: 0; }
+  .lp-gsd-u-turn .lp-gsd-wbox-wrap { width: 38px; flex: 0 0 38px; }
+  .lp-gsd-box-strip { display: flex; flex-wrap: nowrap; align-items: stretch; justify-content: flex-end; width: 100%; max-width: 100%; min-width: 0; }
+  .lp-gsd-wbox-wrap { display: flex; flex-direction: column; align-items: center; width: 43px; flex: 0 1 43px; min-width: 0; overflow: hidden; }
   .lp-gsd-wbox-wp { font-size: 7.5px; font-weight: 700; color: #42526e; height: 10px; line-height: 10px; text-align: center; }
   .lp-gsd-wbox { width: 100%; min-height: 36px; border: 1.2px solid #172b4d; border-right-width: 0; background: #ffffff; display: flex; flex-direction: column; justify-content: space-between; align-items: center; padding: 2px 1.5px; text-align: center; }
   .lp-gsd-wbox-wrap:last-child .lp-gsd-wbox, .lp-gsd-wbox.lp-gsd-wbox-solo { border-right-width: 1.2px; }
@@ -1019,18 +1025,18 @@ const FloorSheetDialog = forwardRef(function FloorSheetDialog(
 
         {/* Side-by-Side Shop-Floor Schematic: SUPPORT MODULE (left) + Geometrically Locked U-Line MACHINE LAY OUT (right) */}
         <div className="lp-gsd-layout-band">
-          <div>
-            <div className="lp-gsd-layout-sec-ttl">SUPPORT MODULE / STANDBY</div>
+          <div className="lp-gsd-support-pane">
+            <div className="lp-gsd-layout-sec-ttl">SUPPORT MODULE</div>
             <div className="lp-gsd-support-col">
-              <div className="lp-gsd-box-strip" style={{ justifyContent: 'flex-start' }}>
+              <div className={`lp-gsd-support-grid ${supportDisplayCells.length > 8 ? 'cols-5' : ''}`}>
                 {supportDisplayCells.map((cell) =>
                   cell.emptyPad ? (
-                    <div key={cell.key} className="lp-gsd-wbox-wrap" style={{ width: '38px', flex: '0 0 38px' }}>
+                    <div key={cell.key} className="lp-gsd-support-cell">
                       <div className="lp-gsd-wbox-wp">&nbsp;</div>
                       <div className="lp-gsd-wbox empty-pad">&nbsp;</div>
                     </div>
                   ) : (
-                    <div key={cell.machineId} className="lp-gsd-wbox-wrap" style={{ width: '44px', flex: '0 0 44px' }}>
+                    <div key={cell.machineId} className="lp-gsd-support-cell">
                       <div className="lp-gsd-wbox-wp">{cell.isDown ? '0' : 'SB'}</div>
                       <div className={`lp-gsd-wbox ${cell.isDown ? 'down' : ''}`}>
                         <div className="lp-gsd-wbox-mc">{cell.mcNorm}</div>
@@ -1048,7 +1054,7 @@ const FloorSheetDialog = forwardRef(function FloorSheetDialog(
             </div>
           </div>
 
-          <div>
+          <div style={{ minWidth: 0 }}>
             <div className="lp-gsd-layout-sec-ttl">MACHINE LAY OUT (CLOCKWISE U-SHAPED SEWING LINE)</div>
 
             <div className="lp-gsd-u-grid">
