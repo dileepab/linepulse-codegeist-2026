@@ -12,8 +12,13 @@ import { validateLine } from './validation';
 
 export interface CustomOperationInput {
   seqNo?: number;
+  desNo?: string;
   name: string;
+  spcm?: string;
   machineCode: string;
+  bight?: string;
+  attachment?: string;
+  stitchNote?: string;
   smvMin: number;
 }
 
@@ -113,13 +118,15 @@ export function mapMachineCodeToType(rawCode: string): {
 
 /**
  * Parses tab-separated (Excel copy-paste), CSV, or pipe-delimited GSD rows:
- * supports 4+ columns (`SQ, Operation, M/C, SMV`) and 3 columns (`Operation, M/C, SMV`).
+ * supports 8+ full GSD columns (`SQ, DES_NO, Operation, SPCM, M/C, Bight, Attachment, SMV[, Remarks]`),
+ * 5 columns (`SQ, Operation, M/C, SMV, Attachment`),
+ * 4 columns (`SQ, Operation, M/C, SMV`), and 3 columns (`Operation, M/C, SMV`).
  */
 export function parseGsdPasteText(rawText: string): CustomOperationInput[] {
   const lines = (rawText ?? '')
     .split(/\r?\n/)
     .map((l) => l.trim())
-    .filter((l) => l.length > 0);
+    .filter((l) => l.length > 0 && !l.startsWith('#'));
 
   const parsed: CustomOperationInput[] = [];
   for (const line of lines) {
@@ -128,25 +135,52 @@ export function parseGsdPasteText(rawText: string): CustomOperationInput[] {
     if (cols.length < 3) {
       continue;
     }
+    if (/^(sq|total)/i.test(cols[0] ?? '')) {
+      continue;
+    }
 
     let seqNo: number | undefined;
+    let desNo: string | undefined;
     let name = '';
+    let spcm: string | undefined;
     let machineCode = '';
+    let bight: string | undefined;
+    let attachment: string | undefined;
+    let stitchNote: string | undefined;
     let smvRaw = '';
 
-    if (cols.length >= 4 && /^\d+$/.test(cols[0]!)) {
+    // Full 8+ column GSD table: SQ, DES.NO, OPERATION, SPCM, M/C, BIGHT, ATTACHMENT(S), SMV[, CALC, ACT, CAP, REMARKS]
+    if (cols.length >= 8 && Number.isFinite(Number(cols[7])) && Number(cols[7]) > 0) {
+      if (/^\d+$/.test(cols[0]!)) seqNo = Number(cols[0]);
+      desNo = cols[1] || undefined;
+      name = cols[2] ?? '';
+      spcm = cols[3] || undefined;
+      machineCode = cols[4] ?? '';
+      bight = cols[5] || undefined;
+      attachment = cols[6] || undefined;
+      smvRaw = cols[7] ?? '';
+      const lastCol = cols[cols.length - 1] ?? '';
+      if (cols.length >= 9 && lastCol && !Number.isFinite(Number(lastCol))) {
+        stitchNote = lastCol;
+      }
+    } else if (cols.length >= 4 && /^\d+$/.test(cols[0]!)) {
       seqNo = Number(cols[0]);
       name = cols[1] ?? '';
       machineCode = cols[2] ?? '';
       smvRaw = cols[3] ?? '';
+      attachment = cols[4] || undefined;
+      stitchNote = cols[5] || undefined;
     } else if (cols.length >= 4 && Number.isFinite(Number(cols[3])) && Number(cols[3]) > 0) {
       name = cols[1] ?? '';
       machineCode = cols[2] ?? '';
       smvRaw = cols[3] ?? '';
+      attachment = cols[4] || undefined;
+      stitchNote = cols[5] || undefined;
     } else {
       name = cols[0] ?? '';
       machineCode = cols[1] ?? '';
       smvRaw = cols[2] ?? '';
+      attachment = cols[3] || undefined;
     }
 
     const smvMin = Number(smvRaw);
@@ -155,8 +189,13 @@ export function parseGsdPasteText(rawText: string): CustomOperationInput[] {
     }
     parsed.push({
       ...(seqNo !== undefined ? { seqNo } : {}),
+      ...(desNo ? { desNo } : {}),
       name,
+      ...(spcm ? { spcm } : {}),
       machineCode: machineCode || 'SNLS',
+      ...(bight ? { bight } : {}),
+      ...(attachment ? { attachment } : {}),
+      ...(stitchNote ? { stitchNote } : {}),
       smvMin,
     });
   }
@@ -262,13 +301,19 @@ export function buildCustomGsdLine(input: CustomGsdStyleInput): ProductionLine {
       throw new DomainError(`Operation "${opName}" SMV must be > 0 and <= 60 min (got ${rawOp.smvMin}).`);
     }
     const mapped = mapMachineCodeToType(rawOp.machineCode);
+    const trimOpt = (v?: string) => (v && v.trim().length > 0 ? v.trim().slice(0, 80) : undefined);
     return {
       id: `${prefix}-${String(idx + 1).padStart(2, '0')}`,
       seqNo: idx + 1,
+      ...(trimOpt(rawOp.desNo) ? { desNo: trimOpt(rawOp.desNo) } : {}),
       name: opName,
       smvMin: Number(smvMin.toFixed(3)),
       machineType: mapped.machineType,
       machineCode: mapped.machineCode,
+      ...(trimOpt(rawOp.spcm) ? { spcm: trimOpt(rawOp.spcm) } : {}),
+      ...(trimOpt(rawOp.bight) ? { bight: trimOpt(rawOp.bight) } : {}),
+      ...(trimOpt(rawOp.attachment) ? { attachment: trimOpt(rawOp.attachment) } : {}),
+      ...(trimOpt(rawOp.stitchNote) ? { stitchNote: trimOpt(rawOp.stitchNote) } : {}),
       predecessors: idx === 0 ? [] : [`${prefix}-${String(idx).padStart(2, '0')}`],
     };
   });

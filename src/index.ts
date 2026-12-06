@@ -46,10 +46,24 @@ import {
 
 const resolver = new Resolver();
 
-function buildDashboardPayload(state: PlantState, projects: Awaited<ReturnType<typeof listJiraProjects>>) {
-  const evalResult = evaluateScenario(state, { todayDate: todayUtcDate() });
+function extractSiteUrl(context: unknown): string | undefined {
+  const raw = (context as { siteUrl?: unknown })?.siteUrl;
+  return typeof raw === 'string' && raw.startsWith('http') ? raw.replace(/\/+$/, '') : undefined;
+}
+
+function buildDashboardPayload(
+  state: PlantState,
+  projects: Awaited<ReturnType<typeof listJiraProjects>>,
+  options: { lineId?: string; shocks?: ShockEvent[]; siteUrl?: string } = {}
+) {
+  const evalResult = evaluateScenario(state, {
+    lineId: options.lineId,
+    shocks: options.shocks,
+    todayDate: todayUtcDate(),
+  });
 
   return {
+    ...(options.siteUrl ? { siteUrl: options.siteUrl } : {}),
     projects,
     selectedProjectKey: state.selectedProjectKey,
     activeLineId: evalResult.line.id,
@@ -105,18 +119,18 @@ resolver.define('getDashboardState', async ({ context }) => {
     state.selectedProjectKey = projects[0].key;
     await savePlantState(state);
   }
-  return buildDashboardPayload(state, projects);
+  return buildDashboardPayload(state, projects, { siteUrl: extractSiteUrl(context) });
 });
 
-resolver.define<{ projectKey: string }>('selectProject', async ({ payload }) => {
+resolver.define<{ projectKey: string }>('selectProject', async ({ payload, context }) => {
   const state = await loadPlantState();
   state.selectedProjectKey = payload.projectKey;
   await savePlantState(state);
   const projects = await listJiraProjects();
-  return buildDashboardPayload(state, projects);
+  return buildDashboardPayload(state, projects, { siteUrl: extractSiteUrl(context) });
 });
 
-resolver.define<{ lineId: string; withSampleShocks?: boolean }>('selectLine', async ({ payload }) => {
+resolver.define<{ lineId: string; withSampleShocks?: boolean }>('selectLine', async ({ payload, context }) => {
   const state = await loadPlantState();
   const selectedLine = state.lines.find((l) => l.id === payload.lineId);
   if (selectedLine) {
@@ -147,10 +161,10 @@ resolver.define<{ lineId: string; withSampleShocks?: boolean }>('selectLine', as
     await savePlantState(state);
   }
   const projects = await listJiraProjects();
-  return buildDashboardPayload(state, projects);
+  return buildDashboardPayload(state, projects, { siteUrl: extractSiteUrl(context) });
 });
 
-resolver.define<{ currency: Currency }>('setCurrency', async ({ payload }) => {
+resolver.define<{ currency: Currency }>('setCurrency', async ({ payload, context }) => {
   const state = await loadPlantState();
   const next = typeof payload?.currency === 'string' ? payload.currency.toUpperCase() : '';
   if (isSupportedCurrency(next)) {
@@ -158,23 +172,23 @@ resolver.define<{ currency: Currency }>('setCurrency', async ({ payload }) => {
     await savePlantState(state);
   }
   const projects = await listJiraProjects();
-  return buildDashboardPayload(state, projects);
+  return buildDashboardPayload(state, projects, { siteUrl: extractSiteUrl(context) });
 });
 
-resolver.define<{ projectKey: string; lineId?: string }>('seedDemoScenario', async ({ payload }) => {
+resolver.define<{ projectKey: string; lineId?: string }>('seedDemoScenario', async ({ payload, context }) => {
   const projectKey = payload?.projectKey;
   if (!projectKey) {
     throw new Error('Select a Jira project before seeding demo data.');
   }
   const state = await seedEnterpriseDemo(projectKey, todayUtcDate(), payload?.lineId);
   const projects = await listJiraProjects();
-  return buildDashboardPayload(state, projects);
+  return buildDashboardPayload(state, projects, { siteUrl: extractSiteUrl(context) });
 });
 
-resolver.define('resetDemoScenario', async () => {
+resolver.define('resetDemoScenario', async ({ context }) => {
   const state = await resetEnterpriseDemo(true);
   const projects = await listJiraProjects();
-  return buildDashboardPayload(state, projects);
+  return buildDashboardPayload(state, projects, { siteUrl: extractSiteUrl(context) });
 });
 
 resolver.define<{
@@ -363,7 +377,7 @@ resolver.define<{
   operationSmvOverrides?: Record<string, number>;
   wipCap?: number;
   po?: Partial<ProductionOrder>;
-}>('runCustomSimulation', async ({ payload }) => {
+}>('runCustomSimulation', async ({ payload, context }) => {
   const state = await loadPlantState();
   const targetId = payload.lineId ?? state.activeLineId;
   const idx = state.lines.findIndex((l) => l.id === targetId);
@@ -415,7 +429,7 @@ resolver.define<{
   await savePlantState(state);
 
   const projects = await listJiraProjects();
-  return buildDashboardPayload(state, projects);
+  return buildDashboardPayload(state, projects, { siteUrl: extractSiteUrl(context) });
 });
 
 resolver.define<{ issueKey?: string; lineId?: string }>('applyRebalance', async ({ payload, context }) => {
@@ -434,10 +448,10 @@ resolver.define<{ issueKey?: string }>('getIssuePanelContext', async ({ payload,
   const state = await loadPlantState();
   const issueKey =
     payload?.issueKey ?? (context as { extension?: { issue?: { key?: string } } })?.extension?.issue?.key;
+  const siteUrl = extractSiteUrl(context);
   const projects = await listJiraProjects();
-  const dashboard = buildDashboardPayload(state, projects);
   if (!issueKey) {
-    return { ...dashboard, issueContext: null };
+    return { ...buildDashboardPayload(state, projects, { siteUrl }), issueContext: null };
   }
 
   const issue = await getJiraIssue(issueKey);
@@ -455,6 +469,11 @@ resolver.define<{ issueKey?: string }>('getIssuePanelContext', async ({ payload,
     lineId: parsed.lineId,
     shocks: combinedShocks,
     todayDate: todayUtcDate(),
+  });
+  const dashboard = buildDashboardPayload(state, projects, {
+    lineId: parsed.lineId,
+    shocks: combinedShocks,
+    siteUrl,
   });
   const labels = issue.fields.labels ?? [];
   const isPoIssue = labels.includes('linepulse-po') || issue.fields.summary.includes('[PO-');
@@ -529,7 +548,7 @@ resolver.define<{ issueKey?: string; lineId?: string; currency?: string }>(
   }
 );
 
-resolver.define<{ projectKey?: string }>('syncJiraIssues', async ({ payload }) => {
+resolver.define<{ projectKey?: string }>('syncJiraIssues', async ({ payload, context }) => {
   let state = await loadPlantState();
   const projectKey = payload?.projectKey ?? state.selectedProjectKey;
   if (!projectKey) {
@@ -586,7 +605,7 @@ resolver.define<{ projectKey?: string }>('syncJiraIssues', async ({ payload }) =
     }
   }
   const projects = await listJiraProjects();
-  return buildDashboardPayload(state, projects);
+  return buildDashboardPayload(state, projects, { siteUrl: extractSiteUrl(context) });
 });
 
 export const handler = resolver.getDefinitions();

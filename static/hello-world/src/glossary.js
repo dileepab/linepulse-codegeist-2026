@@ -10,7 +10,7 @@ export const GLOSSARY = [
   // 1. Preset & Style Basics
   {
     key: 'presetLabel',
-    term: 'Preset Button (e.g., GSD GSD-BRIEF-01 · Brief (8 Mo → 11 Ops))',
+    term: 'Preset Button (e.g., GSD-BRIEF-01 · Brief (8 Mo → 11 Ops))',
     category: 'Preset & Style Basics',
     short:
       'Quick-switch preset format: GSD = standard method study, GSD-BRIEF-01 = anonymized garment style ID, Brief = product type, 8 Mo = 8 operators on the line, and 11 Ops = 11 sequential sewing operations.',

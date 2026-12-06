@@ -1,6 +1,41 @@
 import React, { forwardRef, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import ReactDOM from 'react-dom';
+import { router } from '@forge/bridge';
 import { formatMoney } from './formatUtils';
+import { buildQrSvgData } from './qrSvg';
+
+function QrCodeSvg({ text, size = 40, title }) {
+  const { dim, pathD } = useMemo(() => buildQrSvgData(text || 'https://atlassian.com', 1), [text]);
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox={`0 0 ${dim} ${dim}`}
+      shapeRendering="crispEdges"
+      role="img"
+      aria-label={title || 'QR Code'}
+      style={{ display: 'block', flexShrink: 0, background: '#fff' }}
+    >
+      {title && <title>{title}</title>}
+      <rect width={dim} height={dim} fill="#ffffff" />
+      <path d={pathD} fill="#091e42" />
+    </svg>
+  );
+}
+
+function resolveJiraSiteBaseUrl(siteUrlProp, dataSiteUrl) {
+  if (siteUrlProp && siteUrlProp.startsWith('http')) return siteUrlProp.replace(/\/+$/, '');
+  if (dataSiteUrl && dataSiteUrl.startsWith('http')) return dataSiteUrl.replace(/\/+$/, '');
+  if (typeof document !== 'undefined' && document.referrer) {
+    try {
+      const refOrigin = new URL(document.referrer).origin;
+      if (refOrigin && refOrigin.includes('atlassian.net')) return refOrigin;
+    } catch {
+      // ignore referrer parse errors
+    }
+  }
+  return 'https://one-atlas-cxqx.atlassian.net';
+}
 
 function escapeCsv(val) {
   const s = val === null || val === undefined ? '' : String(val);
@@ -135,6 +170,18 @@ function inferSewingSetup(op, idx) {
   return { desNo, mcDisplay: 'SNLS', spcm: '6', bight: '', attachment };
 }
 
+function resolveSewingSetup(op, idx) {
+  const fallback = inferSewingSetup(op, idx);
+  return {
+    desNo: op.desNo !== undefined && op.desNo !== '' ? op.desNo : fallback.desNo,
+    mcDisplay: fallback.mcDisplay,
+    spcm: op.spcm !== undefined ? op.spcm : fallback.spcm,
+    bight: op.bight !== undefined ? op.bight : fallback.bight,
+    attachment: op.attachment !== undefined ? op.attachment : fallback.attachment,
+    stitchNote: op.stitchNote || '',
+  };
+}
+
 export const STANDALONE_PRINT_CSS = `
   * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   html, body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; color: #091e42; margin: 0; padding: 0; font-size: 8.8px; background: #fff; }
@@ -188,6 +235,10 @@ export const STANDALONE_PRINT_CSS = `
   .lp-gsd-mdetails-tbl th { background: #dfe1e6; font-weight: 800; }
   .lp-gsd-mdetails-tbl td { font-weight: 900; background: #fff; }
   .lp-gsd-sign-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 5px; padding-top: 2px; font-size: 8px; color: #172b4d; break-inside: avoid; page-break-inside: avoid; }
+  .lp-qr-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 6px; }
+  .lp-qr-card { border: 1.4px dashed #172b4d; border-radius: 4px; padding: 6px 8px; background: #fff; display: flex; gap: 8px; align-items: center; break-inside: avoid; page-break-inside: avoid; }
+  .lp-qr-card-meta { min-width: 0; flex: 1; font-size: 8px; line-height: 1.25; }
+  .lp-qr-code-tag { display: inline-block; margin-top: 3px; padding: 1.5px 4px; background: #f4f5f7; border: 1px solid #dfe1e6; font-family: monospace; font-size: 7.4px; font-weight: 700; color: #091e42; word-break: break-all; }
   @page { size: A4 portrait; margin: 5mm; }
   @media print { body { padding: 0; margin: 0; } .lp-no-print { display: none !important; } }
 `;
@@ -206,9 +257,18 @@ const MACHINE_DETAIL_COLUMNS = [
   'TABLE',
 ];
 
-const FloorSheetDialog = forwardRef(function FloorSheetDialog({ data }, ref) {
-  const [sheetMode, setSheetMode] = useState('after');
+const FloorSheetDialog = forwardRef(function FloorSheetDialog(
+  { data, siteUrl = '', initialMode = 'after' },
+  ref
+) {
+  const [sheetMode, setSheetMode] = useState(initialMode || 'after');
   const dialogElRef = useRef(null);
+
+  useEffect(() => {
+    if (initialMode) {
+      setSheetMode(initialMode);
+    }
+  }, [initialMode]);
 
   const setDialogRef = useCallback(
     (node) => {
@@ -296,7 +356,7 @@ const FloorSheetDialog = forwardRef(function FloorSheetDialog({ data }, ref) {
     const actWpByOpId = new Map();
     const sheetRows = ops.map((op, idx) => {
       const sq = op.seqNo ?? idx + 1;
-      const setup = inferSewingSetup(op, idx);
+      const setup = resolveSewingSetup(op, idx);
       const assigns = activeAssigns.filter((a) => a.operationId === op.id);
       const uniqueMachines = new Set(assigns.map((a) => a.machineId));
       const actWp = uniqueMachines.size;
@@ -321,6 +381,9 @@ const FloorSheetDialog = forwardRef(function FloorSheetDialog({ data }, ref) {
         return `${cleanName} (${shortM}${swappedMove ? ' SPARE' : ''})`;
       });
 
+      const baseWorkers = workerLabels.length > 0 ? workerLabels.join(' + ') : 'UNSTAFFED (0 CAP)';
+      const workersWithNote = setup.stitchNote ? `${baseWorkers} · [${setup.stitchNote}]` : baseWorkers;
+
       return {
         sq,
         desNo: setup.desNo,
@@ -334,7 +397,7 @@ const FloorSheetDialog = forwardRef(function FloorSheetDialog({ data }, ref) {
         calcWp,
         actWp,
         capPerHour: cap && Number.isFinite(cap.piecesPerHour) ? cap.piecesPerHour : 0,
-        workersText: workerLabels.length > 0 ? workerLabels.join(' + ') : 'UNSTAFFED (0 CAP)',
+        workersText: workersWithNote,
       };
     });
 
@@ -462,6 +525,39 @@ const FloorSheetDialog = forwardRef(function FloorSheetDialog({ data }, ref) {
     const pad2 = (n) => String(n).padStart(2, '0');
     const printingDate = `${pad2(now.getDate())}/${pad2(now.getMonth() + 1)}/${now.getFullYear()} ${pad2(now.getHours())}:${pad2(now.getMinutes())}`;
 
+    const baseSiteUrl = resolveJiraSiteBaseUrl(siteUrl, data.siteUrl);
+    const projects = data.projects || [];
+    const selectedProj =
+      projects.find((p) => p.key === data.selectedProjectKey) || projects[0] || null;
+    const seededPoKey = data.seeded?.poIssueKey || '';
+    const sheetQrUrl = seededPoKey
+      ? `${baseSiteUrl}/browse/${seededPoKey}`
+      : selectedProj?.id
+        ? `${baseSiteUrl}/secure/CreateIssue.jspa?pid=${selectedProj.id}`
+        : `${baseSiteUrl}/jira/your-work`;
+    const sheetQrCaption = seededPoKey
+      ? `JIRA ${seededPoKey}`
+      : selectedProj?.key
+        ? `JIRA ${selectedProj.key}`
+        : 'JIRA TWIN';
+
+    const machineQrCards = allSeats.map((seat) => {
+      const shockTag = `[BREAKDOWN] ${seat.machineId} Down (${activeLine.id})`;
+      const qrUrl = selectedProj?.id
+        ? `${baseSiteUrl}/secure/CreateIssue.jspa?pid=${selectedProj.id}&summary=${encodeURIComponent(shockTag)}`
+        : `${baseSiteUrl}/jira/your-work`;
+      const opSummary =
+        seat.seatOps.length > 0
+          ? seat.seatOps.map((o) => `SQ ${o.displaySeq}: ${o.name}`).join(' / ')
+          : 'Standby Spare Pool (Ready for Swap)';
+      return {
+        ...seat,
+        shockTag,
+        qrUrl,
+        opSummary,
+      };
+    });
+
     return {
       currency,
       po,
@@ -479,6 +575,7 @@ const FloorSheetDialog = forwardRef(function FloorSheetDialog({ data }, ref) {
       pitch,
       smvVariation,
       sheetRows,
+      allSeats,
       activeUSeats,
       supportPoolSeats,
       uTop,
@@ -494,8 +591,12 @@ const FloorSheetDialog = forwardRef(function FloorSheetDialog({ data }, ref) {
       printingDate,
       hasSupervisorTier: Boolean(supTier),
       supRateDisplay: supRate,
+      selectedProjKey: selectedProj?.key || 'JIRA',
+      sheetQrUrl,
+      sheetQrCaption,
+      machineQrCards,
     };
-  }, [data, sheetMode]);
+  }, [data, sheetMode, siteUrl]);
 
   const hasData = Boolean(computed);
 
@@ -554,6 +655,11 @@ const FloorSheetDialog = forwardRef(function FloorSheetDialog({ data }, ref) {
     printingDate,
     hasSupervisorTier,
     supRateDisplay,
+    allSeats,
+    selectedProjKey,
+    sheetQrUrl,
+    sheetQrCaption,
+    machineQrCards,
   } = computed;
 
   const closeDialog = () => {
@@ -703,17 +809,34 @@ const FloorSheetDialog = forwardRef(function FloorSheetDialog({ data }, ref) {
             </div>
           </div>
 
-          <div className="lp-gsd-hdr-col lp-gsd-hdr-center">
-            <div className="lp-gsd-hdr-title">OPERATION BREAKDOWN SHEET</div>
-            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', marginTop: '2px' }}>
-              <svg width="76" height="20" viewBox="0 0 76 20" aria-hidden="true">
-                <polygon points="2,10 16,2 20,10 16,18" fill="#172b4d" />
-                <text x="22" y="14.5" fontFamily="Arial, sans-serif" fontWeight="900" fontSize="13.5" fill="#091e42">
-                  GSD
-                </text>
-              </svg>
-              <span style={{ fontSize: '8px', fontWeight: 700, color: '#42526e' }}>
-                General Sewing Data
+          <div className="lp-gsd-hdr-col lp-gsd-hdr-center" style={{ flexDirection: 'row', gap: '8px' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+              <div className="lp-gsd-hdr-title">OPERATION BREAKDOWN SHEET</div>
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', marginTop: '2px' }}>
+                <svg width="76" height="20" viewBox="0 0 76 20" aria-hidden="true">
+                  <polygon points="2,10 16,2 20,10 16,18" fill="#172b4d" />
+                  <text x="22" y="14.5" fontFamily="Arial, sans-serif" fontWeight="900" fontSize="13.5" fill="#091e42">
+                    GSD
+                  </text>
+                </svg>
+                <span style={{ fontSize: '8px', fontWeight: 700, color: '#42526e' }}>
+                  General Sewing Data
+                </span>
+              </div>
+            </div>
+            <div
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                borderLeft: '1px dotted #c1c7d0',
+                paddingLeft: '7px',
+              }}
+              title={`Scan to open ${sheetQrUrl}`}
+            >
+              <QrCodeSvg text={sheetQrUrl} size={36} title={`Scan for ${sheetQrCaption}`} />
+              <span style={{ fontSize: '6.5px', fontWeight: 800, color: '#172b4d', marginTop: '1px' }}>
+                {sheetQrCaption}
               </span>
             </div>
           </div>
@@ -1027,6 +1150,97 @@ const FloorSheetDialog = forwardRef(function FloorSheetDialog({ data }, ref) {
     </>
   );
 
+  const qrLabelsMarkup = (
+    <>
+      <div className="lp-gsd-brandbar">
+        <span>LINEPULSE · SEWING MACHINE QR BREAKDOWN CARDS (ZERO-EGRESS SVG)</span>
+        <span>
+          {viewLine.style.styleId.toUpperCase()} · PROJECT {selectedProjKey} ({machineQrCards.length} MACHINES)
+        </span>
+      </div>
+      <div
+        style={{
+          border: '1.2px solid #172b4d',
+          borderTop: 'none',
+          padding: '5px 8px',
+          background: '#fafbfc',
+          fontSize: '8.3px',
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          gap: '10px',
+        }}
+      >
+        <div>
+          <strong>Physical-to-Digital Floor Loop:</strong> Attach each cut-out QR sticker to its sewing machine.
+          Scanning with any phone camera opens Jira Create Issue in project <strong>{selectedProjKey}</strong> so
+          mechanics/supervisors log a machine breakdown in seconds and trigger automatic LinePulse rebalancing.
+        </div>
+        <div style={{ whiteSpace: 'nowrap', fontWeight: 800 }}>Printed: {printingDate}</div>
+      </div>
+
+      <div className="lp-qr-grid">
+        {machineQrCards.map((card) => (
+          <div key={card.machineId} className="lp-qr-card">
+            <QrCodeSvg
+              text={card.qrUrl}
+              size={60}
+              title={`Scan to report breakdown on ${card.machineId}`}
+            />
+            <div className="lp-qr-card-meta">
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '4px' }}>
+                <strong style={{ fontSize: '9.5px', color: '#091e42' }}>{card.machineId}</strong>
+                <span
+                  style={{
+                    fontSize: '7.2px',
+                    fontWeight: 900,
+                    padding: '1px 5px',
+                    borderRadius: '3px',
+                    background: card.isDown ? '#ffebe6' : '#dfe1e6',
+                    color: card.isDown ? '#bf2600' : '#172b4d',
+                  }}
+                >
+                  {card.mcNorm} · {card.seatOps.length > 0 ? `SQ ${card.sqLabel}` : 'SPARE'}
+                </span>
+              </div>
+              <div
+                style={{
+                  color: '#42526e',
+                  fontSize: '7.6px',
+                  marginTop: '2px',
+                  whiteSpace: 'nowrap',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                }}
+              >
+                {card.opSummary}
+              </div>
+              <div className="lp-qr-code-tag">{card.shockTag}</div>
+              <div className="lp-no-print" style={{ marginTop: '3px' }}>
+                <a
+                  href={card.qrUrl}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    try {
+                      router.open(card.qrUrl);
+                    } catch {
+                      window.open(card.qrUrl, '_blank', 'noopener,noreferrer');
+                    }
+                  }}
+                  style={{ fontSize: '7.5px', fontWeight: 700, color: '#0052cc', textDecoration: 'none' }}
+                >
+                  Open Pre-Targeted Jira Ticket ↗
+                </a>
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+    </>
+  );
+
+  const activePrintMarkup = sheetMode === 'qr' ? qrLabelsMarkup : sheetInnerMarkup;
+
   return (
     <>
       <dialog
@@ -1040,11 +1254,22 @@ const FloorSheetDialog = forwardRef(function FloorSheetDialog({ data }, ref) {
         <div className="lp-glossary-head lp-no-print">
           <div>
             <h2 id="lp-floorsheet-title" className="lp-glossary-title">
-              GSD Operation Breakdown &amp; U-Line Machine Layout Sheet
+              {sheetMode === 'qr'
+                ? 'Printable Sewing Machine Breakdown QR Labels'
+                : 'GSD Operation Breakdown & U-Line Machine Layout Sheet'}
             </h2>
             <p className="lp-glossary-sub">
-              Single-page A4 industrial sheet with SPCM/Bight/Attachments, Target. Pcs matrix, clockwise U-Line{' '}
-              <strong>MACHINE LAY OUT</strong>, and Mechanic <strong>MACHINE DETAILS</strong> tally.
+              {sheetMode === 'qr' ? (
+                <>
+                  Zero-egress ISO QR stickers for all <strong>{allSeats.length}</strong> floor machines — scan with any
+                  phone camera to open Jira Create Issue and trigger LinePulse rebalancing.
+                </>
+              ) : (
+                <>
+                  Single-page A4 industrial sheet with SPCM/Bight/Attachments, Target. Pcs matrix, clockwise U-Line{' '}
+                  <strong>MACHINE LAY OUT</strong>, Mechanic <strong>MACHINE DETAILS</strong> tally &amp; Jira QR.
+                </>
+              )}
             </p>
           </div>
           <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center' }}>
@@ -1057,6 +1282,7 @@ const FloorSheetDialog = forwardRef(function FloorSheetDialog({ data }, ref) {
               <option value="after">LinePulse Rebalanced ({plan.after.sim.outputPerHour.toFixed(1)} pcs/h)</option>
               {hasSupervisorTier && <option value="supervisor">Supervisor Rule ({supRateDisplay} pcs/h)</option>}
               <option value="before">Raw Shock Baseline</option>
+              <option value="qr">Machine Breakdown QR Labels ({allSeats.length} Cards)</option>
             </select>
             <button type="button" className="lp-btn lp-btn-primary" onClick={handlePrint}>
               Print / Save PDF
@@ -1064,9 +1290,11 @@ const FloorSheetDialog = forwardRef(function FloorSheetDialog({ data }, ref) {
             <button type="button" className="lp-btn" onClick={handleDownloadPrintableHtml}>
               Printable A4 HTML
             </button>
-            <button type="button" className="lp-btn" onClick={handleExportCsv}>
-              Export CSV
-            </button>
+            {sheetMode !== 'qr' && (
+              <button type="button" className="lp-btn" onClick={handleExportCsv}>
+                Export CSV
+              </button>
+            )}
             <button type="button" className="lp-btn" onClick={closeDialog}>
               Close ×
             </button>
@@ -1074,13 +1302,13 @@ const FloorSheetDialog = forwardRef(function FloorSheetDialog({ data }, ref) {
         </div>
 
         <div className="lp-glossary-body" id="lp-printable-floor-sheet">
-          {sheetInnerMarkup}
+          {activePrintMarkup}
         </div>
       </dialog>
       {typeof document !== 'undefined' &&
         ReactDOM.createPortal(
           <div className="lp-print-portal-sheet" aria-hidden="true">
-            {sheetInnerMarkup}
+            {activePrintMarkup}
           </div>,
           document.body
         )}

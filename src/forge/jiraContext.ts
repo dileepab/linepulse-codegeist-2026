@@ -1,4 +1,5 @@
 import { asApp, route } from '@forge/api';
+import type { AdfDocument } from './richAdf';
 
 export interface JiraProjectSummary {
   id: string;
@@ -114,8 +115,12 @@ export async function issueExists(issueKey: string): Promise<boolean> {
   return res.ok;
 }
 
-/** Posts a structured ADF comment onto a Jira issue. */
-export async function postIssueComment(issueKey: string, paragraphs: string[]): Promise<void> {
+/** Posts a structured ADF comment onto a Jira issue (uses rich native ADF tables/panels/lozenges when provided). */
+export async function postIssueComment(
+  issueKey: string,
+  paragraphs: string[],
+  richAdf?: AdfDocument
+): Promise<void> {
   const res = await asApp().requestJira(route`/rest/api/3/issue/${issueKey}/comment`, {
     method: 'POST',
     headers: {
@@ -123,7 +128,7 @@ export async function postIssueComment(issueKey: string, paragraphs: string[]): 
       'Content-Type': 'application/json',
     },
     body: JSON.stringify({
-      body: buildAdfDocument(paragraphs),
+      body: richAdf ?? buildAdfDocument(paragraphs),
     }),
   });
   if (!res.ok) {

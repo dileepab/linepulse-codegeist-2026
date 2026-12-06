@@ -2,7 +2,7 @@
 
 ![Atlassian Forge](https://img.shields.io/badge/Atlassian_Forge-nodejs24.x-0052CC?logo=atlassian&logoColor=white)
 ![Runs on Atlassian](https://img.shields.io/badge/Runs_on_Atlassian-100%25_Zero_Egress-00875A)
-![Tests](https://img.shields.io/badge/Vitest-73%2F73_Passing-36B37E?logo=vitest&logoColor=white)
+![Tests](https://img.shields.io/badge/Vitest-77%2F77_Passing-36B37E?logo=vitest&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-Strict_Checked-3178C6?logo=typescript&logoColor=white)
 ![Category](https://img.shields.io/badge/Codegeist_2026-Specialized_Industries-2684FF)
 
@@ -13,7 +13,7 @@
 - **Primary Category:** Apps for Specialized Industries *(Apparel & Garment Manufacturing)*
 - **Bonus Targets:** Best Agents (`rovo:agent` + `action` + `rovo:skill`) + Best app with Atlassian MCP (`rovo:mcp`)
 
-**LinePulse** turns reactive garment factory floor disruptions (machine breakdowns, operator absences, bottlenecks) logged in Jira into a **deterministic discrete-time Sewing Line Digital Twin**, helping industrial engineers and line supervisors across global apparel manufacturing hubs rebalance U-shaped sewing lines in seconds, print A4 GSD floor balancing sheets (`Print / PDF`, `HTML`, `CSV`), protect export Purchase Order (PO) vessel cutoff SLAs, and publish transparent shift handover pay & bonus ledgers across **7 global currencies** (`USD`, `EUR`, `VND`, `BDT`, `INR`, `LKR`, `MXN`).
+**LinePulse** turns reactive garment factory floor disruptions (machine breakdowns, operator absences, bottlenecks) logged in Jira into a **deterministic discrete-time Sewing Line Digital Twin**, helping industrial engineers and line supervisors across global apparel manufacturing hubs rebalance U-shaped sewing lines in seconds, print A4 GSD floor balancing sheets (`Print / PDF`, `HTML`, `CSV`) & **zero-egress SVG sewing machine QR labels**, protect export Purchase Order (PO) vessel cutoff SLAs with rich **Atlassian Document Format (ADF) 4-tier tables & status lozenges**, and publish transparent shift handover pay & bonus ledgers across **7 global currencies** (`USD`, `EUR`, `VND`, `BDT`, `INR`, `LKR`, `MXN`).
 
 ---
 
@@ -62,8 +62,8 @@ Every number below is deterministically reproduced by `npm test` (`src/domain/si
    - Click **`+ Custom GSD Style`** to build a custom garment line or paste any CSV/Excel SMV breakdown and configure standby machines.
    - Open the **Operator Roster & Skill Matrix** tab to rename operators or cycle machine-class skills (`— → 85% → 100%`) with instant Forge KVS sync.
    - Or tweak `Order Qty`, `Vessel Cutoff Date`, station `SMV`, absent operators, and machine breakdowns in Steps 1–2 and click **Run Custom Simulation**.
-5. **Shift Handover, 7 Global Currencies & Printable A4 GSD Floor Sheet:** Switch across **7 global apparel hub currencies** (`USD`, `EUR`, `VND`, `BDT`, `INR`, `LKR`, `MXN`), click **`Print Floor Sheet`** to export a full industrial A4 GSD Operation Breakdown Sheet (with `SPCM` / `Bight` / `Attachment(s)`, `TARGET. Pcs` matrix, clockwise U-shaped **`MACHINE LAY OUT`** + **`SUPPORT MODULE`**, and Mechanic **`MACHINE DETAILS`** tally via `Print / Save PDF`, `Printable A4 HTML`, or `CSV`), and click **Post Shift Handover to Jira PO**.
-6. **In-Issue Context (`jira:issuePanel`) & Automatic `Done` Recovery:** Open the Floor Disruption issue in Jira, launch **LinePulse Floor Twin** from issue app actions for inline rebalancing, then transition the issue status to **Done** to watch LinePulse automatically clear that ticket's floor shocks and post `[LinePulse Line Recovered]`.
+5. **Shift Handover, 7 Global Currencies, Printable A4 GSD Sheet & Machine QR Labels:** Switch across **7 global apparel hub currencies** (`USD`, `EUR`, `VND`, `BDT`, `INR`, `LKR`, `MXN`), click **`Print Floor Sheet`** to export a single-page industrial A4 GSD Operation Breakdown Sheet (with authentic `DES. NO` / `SPCM` / `Bight` / `Attachment(s)` folder codes, `TARGET. Pcs` matrix, clockwise U-shaped **`MACHINE LAY OUT`** + **`SUPPORT MODULE`**, Mechanic **`MACHINE DETAILS`** tally, and a zero-egress **Jira QR code**), or click **`Machine QR`** to print scannable sewing-machine breakdown QR stickers (`[BREAKDOWN] M-...`) that open Jira Create Issue in one scan. Click **Post Shift Handover to Jira PO** to post a native ADF payroll table.
+6. **In-Issue Context (`jira:issuePanel`) & Automatic `Done` Recovery:** Open the Floor Disruption issue in Jira, launch **LinePulse Floor Twin** from issue app actions (with 7-currency FOB display and inline **`Print Floor Sheet`** / **`Machine QR`** access), inspect the native ADF 4-tier table + colored status lozenges, then transition the issue status to **Done** to watch LinePulse automatically clear that ticket's floor shocks and post `[LinePulse Line Recovered]`.
 7. **Rovo Chat (`rovo:agent` + `rovo:mcp` + `rovo:skill`):** Open **Rovo Chat**, select the **LinePulse** agent, and prompt:
    - `"Simulate M-OL-02 down and op-09 absent on Line A"`
    - `"Will PO-2041 make Friday's vessel cutoff?"`
@@ -110,10 +110,10 @@ flowchart LR
 ### Repository Structure
 - `manifest.yml` — Forge modules, event triggers, Rovo agent/MCP/skill definitions, and minimal Jira permissions
 - `src/domain/` — Pure TypeScript industrial-engineering engine (`simulator.ts`, `balancer.ts`, `capacity.ts`, `gsdPresets.ts`, `customStyle.ts`, `poRisk.ts`, `economics.ts`, `validation.ts`)
-- `src/forge/` — Atlassian integration layer (`agentActions.ts`, `eventTriggers.ts`, `jiraContext.ts`, `storage.ts`, `shockParser.ts`, `demoSeeder.ts`)
+- `src/forge/` — Atlassian integration layer (`agentActions.ts`, `eventTriggers.ts`, `jiraContext.ts`, `richAdf.ts`, `storage.ts`, `shockParser.ts`, `demoSeeder.ts`)
 - `skills/line-balancing/SKILL.md` — Domain skill specification for GSD apparel operations, `Couple O:P` job-sharing & balancing constraints
-- `static/hello-world/src/` — React Custom UI (`App.jsx`, `ULineLayout.jsx`, `FloorSheetDialog.jsx`, `OperatorMatrixTab.jsx`, `CustomStyleDialog.jsx`, `DagFlowGraph.jsx`, `HandoverTab.jsx`, `IssuePanelView.jsx`, `GlossaryDialog.jsx`)
-- `tests/` — **73 Vitest specs across 12 suites** verifying DAG simulation, the supervisor rule-of-thumb baseline, sub-unity `Couple O:P` rescue, shared-machine time-slicing, custom GSD parsing, shock parsing, and Rovo actions
+- `static/hello-world/src/` — React Custom UI (`App.jsx`, `ULineLayout.jsx`, `FloorSheetDialog.jsx`, `qrSvg.js`, `OperatorMatrixTab.jsx`, `CustomStyleDialog.jsx`, `DagFlowGraph.jsx`, `HandoverTab.jsx`, `IssuePanelView.jsx`, `GlossaryDialog.jsx`)
+- `tests/` — **77 Vitest specs across 13 suites** verifying DAG simulation, the supervisor rule-of-thumb baseline, sub-unity `Couple O:P` rescue, shared-machine time-slicing, custom 8-column GSD parsing, native Jira ADF v1 tables/lozenges, zero-egress ISO QR encoding, shock parsing, and Rovo actions
 
 ---
 
@@ -129,7 +129,7 @@ LinePulse ships with **three anonymized real export intimate-apparel GSD (Genera
 # Build Custom UI static bundle
 npm --prefix static/hello-world run build
 
-# Run automated test suite (73 Vitest specs)
+# Run automated test suite (77 Vitest specs)
 npm test
 
 # Type-check TypeScript sources

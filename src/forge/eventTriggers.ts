@@ -10,6 +10,7 @@ import {
   type ShockEvent,
 } from '../domain';
 import { getJiraIssue, postIssueComment } from './jiraContext';
+import { buildRecoveryAdf, buildRiskAlertAdf } from './richAdf';
 import { computeAlertHash, parseJiraIssueToShocks } from './shockParser';
 import {
   buildShockSignature,
@@ -179,6 +180,17 @@ export async function processDisruptionIssue(
       recoveredRiskStatus: recoveredRisk.status,
       recoveredPlan,
     });
+    const recoveryAdf = buildRecoveryAdf({
+      issueKey: issue.key,
+      lineName: line.name,
+      po: state.po,
+      clearedShocks,
+      remainingShocks,
+      currentOutputPerHour: recoveredSim.outputPerHour,
+      currentWaitPct: recoveredSim.operatorWaitPct,
+      recoveredRiskStatus: recoveredRisk.status,
+      recoveredPlan,
+    });
 
     const commentedKeys: string[] = [];
     const targetPoIssueKey = state.seeded?.poIssueKey ?? null;
@@ -186,12 +198,12 @@ export async function processDisruptionIssue(
     const nowMs = Date.now();
 
     if (targetPoIssueKey && targetPoIssueKey !== issue.key) {
-      await postIssueComment(targetPoIssueKey, recoveryParagraphs);
+      await postIssueComment(targetPoIssueKey, recoveryParagraphs, recoveryAdf);
       state.lastAlertHashes[targetPoIssueKey] = computeAlertHash(line, remainingShocks, state.po);
       recordCommentCooldown(state, targetPoIssueKey, recoverySig, nowMs);
       commentedKeys.push(targetPoIssueKey);
     }
-    await postIssueComment(issue.key, recoveryParagraphs);
+    await postIssueComment(issue.key, recoveryParagraphs, recoveryAdf);
     delete state.lastAlertHashes[`issue:${issue.key}`];
     recordCommentCooldown(state, issue.key, recoverySig, nowMs);
     commentedKeys.push(issue.key);
@@ -287,7 +299,7 @@ export async function processDisruptionIssue(
   const diff = compareEconomics(beforeEcon, afterEcon);
   const afterRisk = assessPo(state.po, plan.after.sim.outputPerHour, todayDate);
 
-  const commentParagraphs = buildRiskAlertComment({
+  const alertParams = {
     triggerIssueKey: issue.key,
     lineName: line.name,
     po: state.po,
@@ -296,17 +308,21 @@ export async function processDisruptionIssue(
     todayDate,
     extraPieces: diff.extraPieces,
     extraRevenueUsd: diff.extraRevenueUSD,
-  });
+    currency: state.currency,
+    fxLkrPerUsd: state.payroll.fxLkrPerUsd,
+  };
+  const commentParagraphs = buildRiskAlertComment(alertParams);
+  const alertAdf = buildRiskAlertAdf(alertParams);
 
   const commentedKeys: string[] = [];
   if (targetPoIssueKey && targetPoIssueKey !== issue.key && !poAlreadyAlerted) {
-    await postIssueComment(targetPoIssueKey, commentParagraphs);
+    await postIssueComment(targetPoIssueKey, commentParagraphs, alertAdf);
     state.lastAlertHashes[targetPoIssueKey] = hash;
     recordCommentCooldown(state, targetPoIssueKey, shockSignature, nowMs);
     commentedKeys.push(targetPoIssueKey);
   }
   if (!issueAlreadyAlerted) {
-    await postIssueComment(issue.key, commentParagraphs);
+    await postIssueComment(issue.key, commentParagraphs, alertAdf);
     state.lastAlertHashes[issueDedupeKey] = hash;
     recordCommentCooldown(state, issue.key, shockSignature, nowMs);
     commentedKeys.push(issue.key);

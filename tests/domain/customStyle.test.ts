@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   DomainError,
+  LINE_GSD_BODY,
+  LINE_GSD_BRA,
+  LINE_GSD_BRIEF,
   addSpareMachineToLine,
   buildCustomGsdLine,
   parseGsdPasteText,
@@ -116,5 +119,44 @@ describe('customStyle', () => {
 
     const afterRemove = removeSpareMachineFromLine(withSpare, addedIds[0]!);
     expect(afterRemove.machines).toHaveLength(baseLine.machines.length + 1);
+  });
+
+  it('parses full 8+ column GSD sheets with DES_NO, SPCM, Bight, Attachment, and preserves preset GSD metadata', () => {
+    const fullCsv = [
+      '# LinePulse GSD Export',
+      'SQ_NO,DES_NO,OPERATION_DESCRIPTION,SPCM,MC_TYPE,BIGHT_MM,ATTACHMENTS,SMV_MIN,REMARKS',
+      '1,70 80,Attach neckline piping + dechain,8,ZZAG,3.0,P4-E28-U7-5M FOLDER,0.586,3ST ZZAG',
+      '2,90,Tack side left shoulder,6,SNLS,,3P INSETOR FOOT,0.200,',
+      'TOTAL,,,,,,,0.786,',
+    ].join('\n');
+
+    const parsed = parseGsdPasteText(fullCsv);
+    expect(parsed).toHaveLength(2);
+    expect(parsed[0]).toMatchObject({
+      seqNo: 1,
+      desNo: '70 80',
+      name: 'Attach neckline piping + dechain',
+      spcm: '8',
+      machineCode: 'ZZAG',
+      bight: '3.0',
+      attachment: 'P4-E28-U7-5M FOLDER',
+      stitchNote: '3ST ZZAG',
+      smvMin: 0.586,
+    });
+
+    const built = buildCustomGsdLine({
+      styleName: 'Piping Test Bodysuit',
+      styleCode: 'GSD-PIPE-01',
+      manpower: 2,
+      operations: parsed,
+    });
+    expect(built.style.operations[0]?.attachment).toBe('P4-E28-U7-5M FOLDER');
+    expect(built.style.operations[0]?.stitchNote).toBe('3ST ZZAG');
+    expect(built.style.operations[1]?.attachment).toBe('3P INSETOR FOOT');
+
+    // Verify anonymized real GSD presets carry authentic sewing setup fields
+    expect(LINE_GSD_BRA.style.operations[2]?.attachment).toBe('ELASTIC ATTACH FOOT + DEVICER');
+    expect(LINE_GSD_BRIEF.style.operations[2]?.bight).toBe('3.2');
+    expect(LINE_GSD_BODY.style.operations[9]?.attachment).toBe('E18-U9-SL+DIVISER');
   });
 });

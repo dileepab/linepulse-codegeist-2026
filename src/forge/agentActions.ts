@@ -15,6 +15,7 @@ import {
 } from '../domain';
 import { buildRiskAlertComment, processDisruptionIssue } from './eventTriggers';
 import { getJiraIssue, postIssueComment } from './jiraContext';
+import { buildHandoverAdf, buildRebalanceAppliedAdf, buildRiskAlertAdf } from './richAdf';
 import { parseJiraIssueToShocks } from './shockParser';
 import { buildShockSignature, loadPlantState, recordCommentCooldown, savePlantState, type PlantState } from './storage';
 
@@ -221,6 +222,18 @@ export async function commitLineRebalance(
     ...moveSummary,
   ];
 
+  const appliedAdf = buildRebalanceAppliedAdf({
+    lineName: line.name,
+    po: state.po,
+    plan,
+    afterRiskStatus: afterRisk.status,
+    extraPieces: econDiff.extraPieces,
+    extraRevenueUsd: econDiff.extraRevenueUSD,
+    currency: state.currency,
+    fxLkrPerUsd: state.payroll.fxLkrPerUsd,
+    reason: options.reason,
+  });
+
   const commentedIssueKeys: string[] = [];
   const targets = Array.from(
     new Set([state.seeded?.poIssueKey, options.issueKey?.trim()].filter((k): k is string => Boolean(k)))
@@ -228,7 +241,7 @@ export async function commitLineRebalance(
   const shockSignature = buildShockSignature(shocks);
   const nowMs = Date.now();
   for (const key of targets) {
-    await postIssueComment(key, commentParagraphs);
+    await postIssueComment(key, commentParagraphs, appliedAdf);
     recordCommentCooldown(state, key, shockSignature, nowMs);
     commentedIssueKeys.push(key);
   }
@@ -539,13 +552,34 @@ export async function postHandoverComment(
   const totalWage = formatCurrencyAmount(brief.shiftEconomics.totalWageBillLkr, brief.currency, fx);
   const bonusPool = formatCurrencyAmount(brief.shiftEconomics.totalTeamBonusPoolLkr, brief.currency, fx);
 
-  await postIssueComment(targetKey, [
-    `[LinePulse Shift Handover & Fair Bonus Sheet] ${brief.lineName} (${brief.dataSource} data)`,
-    `Export Order: ${brief.poId} (Cutoff ${brief.cutoffDate}) | PO Risk: ${brief.poRiskAfterRebalance} | Output: ${brief.projectedOutputPerHour.toFixed(1)} pcs/h | Wait: ${brief.operatorWaitPct.toFixed(1)}% | Efficiency: ${brief.lineEfficiencyPct.toFixed(1)}%`,
-    `Shift Wage Bill (${brief.currency}): ${totalWage} | Team Bonus Pool: ${bonusPool}`,
-    `Station Roster (Top ${topRows.length} of ${brief.operatorPayAndAssignments.length} operators):`,
-    ...topRows,
-  ]);
+  const handoverAdf = buildHandoverAdf({
+    lineName: brief.lineName,
+    dataSource: brief.dataSource,
+    currency: brief.currency,
+    fxLkrPerUsd: fx,
+    poId: brief.poId,
+    cutoffDate: brief.cutoffDate,
+    poRiskAfterRebalance: brief.poRiskAfterRebalance,
+    projectedOutputPerHour: brief.projectedOutputPerHour,
+    operatorWaitPct: brief.operatorWaitPct,
+    lineEfficiencyPct: brief.lineEfficiencyPct,
+    totalWageBillLkr: brief.shiftEconomics.totalWageBillLkr,
+    totalTeamBonusPoolLkr: brief.shiftEconomics.totalTeamBonusPoolLkr,
+    unitLabourCostLkr: brief.shiftEconomics.unitLabourCostLkr,
+    rows: brief.operatorPayAndAssignments,
+  });
+
+  await postIssueComment(
+    targetKey,
+    [
+      `[LinePulse Shift Handover & Fair Bonus Sheet] ${brief.lineName} (${brief.dataSource} data)`,
+      `Export Order: ${brief.poId} (Cutoff ${brief.cutoffDate}) | PO Risk: ${brief.poRiskAfterRebalance} | Output: ${brief.projectedOutputPerHour.toFixed(1)} pcs/h | Wait: ${brief.operatorWaitPct.toFixed(1)}% | Efficiency: ${brief.lineEfficiencyPct.toFixed(1)}%`,
+      `Shift Wage Bill (${brief.currency}): ${totalWage} | Team Bonus Pool: ${bonusPool}`,
+      `Station Roster (Top ${topRows.length} of ${brief.operatorPayAndAssignments.length} operators):`,
+      ...topRows,
+    ],
+    handoverAdf
+  );
 
   return { posted: true, targetIssueKey: targetKey, brief };
 }
@@ -617,7 +651,7 @@ export async function rovoPostIssuePlan(payload?: ActionRequestPayload, context?
   }
 
   const evalResult = evaluateScenario(triggerResult.state);
-  const commentLines = buildRiskAlertComment({
+  const alertParams = {
     triggerIssueKey: issue.key,
     lineName: evalResult.line.name,
     po: evalResult.po,
@@ -626,7 +660,11 @@ export async function rovoPostIssuePlan(payload?: ActionRequestPayload, context?
     todayDate: today,
     extraPieces: evalResult.econDiff.extraPieces,
     extraRevenueUsd: evalResult.econDiff.extraRevenueUSD,
-  });
+    currency: triggerResult.state.currency,
+    fxLkrPerUsd: triggerResult.state.payroll.fxLkrPerUsd,
+  };
+  const commentLines = buildRiskAlertComment(alertParams);
+  const alertAdf = buildRiskAlertAdf(alertParams);
 
   const targets = Array.from(
     new Set([issue.key, triggerResult.state.seeded?.poIssueKey].filter((k): k is string => Boolean(k)))
@@ -634,7 +672,7 @@ export async function rovoPostIssuePlan(payload?: ActionRequestPayload, context?
   const shockSignature = buildShockSignature(evalResult.shocks);
   const nowMs = Date.now();
   for (const key of targets) {
-    await postIssueComment(key, commentLines);
+    await postIssueComment(key, commentLines, alertAdf);
     recordCommentCooldown(triggerResult.state, key, shockSignature, nowMs);
   }
   await savePlantState(triggerResult.state);
