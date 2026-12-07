@@ -33,7 +33,7 @@ import {
 } from './forge/agentActions';
 import { resetEnterpriseDemo, seedEnterpriseDemo } from './forge/demoSeeder';
 import { handleJiraIssueTrigger, processDisruptionIssue, type JiraIssueEventPayload } from './forge/eventTriggers';
-import { getJiraIssue, listJiraProjects, searchOpenProjectIssues } from './forge/jiraContext';
+import { createJiraIssue, getJiraIssue, listJiraProjects, searchOpenProjectIssues } from './forge/jiraContext';
 import { extractAdfText, parseJiraIssueToShocks } from './forge/shockParser';
 import {
   ensureShockBuckets,
@@ -547,6 +547,100 @@ resolver.define<{ issueKey?: string; lineId?: string; currency?: string }>(
     };
   }
 );
+
+resolver.define<{
+  projectKey?: string;
+  lineId?: string;
+  callType: 'MECHANIC' | 'STORES_TRIM' | 'QUALITY_QC';
+  machineId?: string;
+  operationId?: string;
+  supplyItem?: string;
+  reworkPct?: number;
+  note?: string;
+}>('dispatchFloorCall', async ({ payload, context }) => {
+  let state = await loadPlantState();
+  const projects = await listJiraProjects();
+  const projectKey = payload?.projectKey ?? state.selectedProjectKey ?? projects[0]?.key;
+  if (!projectKey) {
+    throw new Error('Select a Jira project first before dispatching a floor call.');
+  }
+  state.selectedProjectKey = projectKey;
+
+  const line = state.lines.find((l) => l.id === (payload?.lineId ?? state.activeLineId)) ?? state.lines[0]!;
+  state.activeLineId = line.id;
+
+  const targetMachine =
+    line.machines.find((m) => m.id === payload?.machineId) ??
+    line.machines.find((m) => line.assignments.some((a) => a.machineId === m.id)) ??
+    line.machines[0]!;
+  const assignedOpId =
+    payload?.operationId ??
+    line.assignments.find((a) => a.machineId === targetMachine.id)?.operationId ??
+    line.style.operations[0]!.id;
+  const targetOp =
+    line.style.operations.find((o) => o.id === assignedOpId) ?? line.style.operations[0]!;
+  const sqNo = targetOp.seqNo ?? line.style.operations.indexOf(targetOp) + 1;
+
+  let summary = '';
+  let deptName = '';
+  let slaText = '';
+  let labels: string[] = ['linepulse-andon'];
+  const extraNote = payload?.note?.trim() ? `Supervisor Note: ${payload.note.trim()}` : '';
+
+  if (payload?.callType === 'STORES_TRIM') {
+    const item = payload.supplyItem?.trim() || 'Thread / Broken Needle Exchange';
+    summary = `[SUPPLY] ${item} at ${targetMachine.id} — SQ ${sqNo}: ${targetOp.name} (${line.id})`;
+    deptName = 'Trim Stores & Needle Room';
+    slaText = '10 min response SLA';
+    labels = ['linepulse-andon', 'dept-stores', 'linepulse-supply'];
+  } else if (payload?.callType === 'QUALITY_QC') {
+    const pct = Math.min(50, Math.max(5, Math.round(Number(payload.reworkPct) || 20)));
+    summary = `[REWORK] Inline AQL Defect (${pct}%) on ${targetOp.name} (${line.id})`;
+    deptName = 'Inline Quality / AQL Team';
+    slaText = '15 min response SLA';
+    labels = ['linepulse-andon', 'dept-qc', 'linepulse-rework'];
+  } else {
+    const reason = payload?.supplyItem?.trim() || 'Machine Breakdown / Looper Fault';
+    summary = `[BREAKDOWN] ${targetMachine.id} (${targetMachine.machineCode || targetMachine.type}) — ${reason} (${line.id})`;
+    deptName = 'Engineering / Mechanic Dept';
+    slaText = '15 min response SLA';
+    labels = ['linepulse-andon', 'dept-mechanic', 'linepulse-breakdown'];
+  }
+
+  const descriptionParagraphs = [
+    `Shop-Floor Andon Call dispatched from ${line.name} to ${deptName} (${slaText}).`,
+    `Workstation: ${targetMachine.id} (SQ ${sqNo} — ${targetOp.name}) | Linked Export PO: ${state.po.id}.`,
+    `Off-Standard Policy: Lost minutes beyond SLA are attributed to ${deptName} delay so operator efficiency and fair team bonus are protected.`,
+    ...(extraNote ? [extraNote] : []),
+    'Mark this Jira issue Done once resolved on the floor to auto-clear the station hold in LinePulse.',
+  ];
+
+  const created = await createJiraIssue({
+    projectKey,
+    summary,
+    descriptionParagraphs,
+    labels,
+  });
+
+  const processed = await processDisruptionIssue(
+    state,
+    {
+      key: created.key,
+      summary,
+      description: descriptionParagraphs.join(' '),
+      labels,
+      projectKey,
+      isDone: false,
+    },
+    todayUtcDate()
+  );
+  state = processed.state;
+
+  return {
+    ...buildDashboardPayload(state, projects, { siteUrl: extractSiteUrl(context) }),
+    actionNotice: `Dispatched ${created.key} to ${deptName} (${slaText}) — off-standard delay attributed & U-line rebalance ready.`,
+  };
+});
 
 resolver.define<{ projectKey?: string }>('syncJiraIssues', async ({ payload, context }) => {
   let state = await loadPlantState();

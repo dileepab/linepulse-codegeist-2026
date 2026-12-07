@@ -104,4 +104,32 @@ describe('shockParser', () => {
       { type: 'ABSENT', operatorId: customLine.operators[1]!.id },
     ]);
   });
+
+  it('routes Trim Stores / Needle Room ([SUPPLY], thread, broken needle) and Mechanic calls with off-standard SLA attribution', () => {
+    const trimByMachine = parseJiraIssueToShocks(
+      {
+        summary: '[SUPPLY] Broken Needle Exchange (Needle Control Room) at M-OL-02 — SQ 4: Attach neck rib (line-a)',
+        labels: ['linepulse-andon', 'dept-stores', 'linepulse-supply'],
+      },
+      PLANT_PRESET.lines
+    );
+    expect(trimByMachine.isDisruption).toBe(true);
+    expect(trimByMachine.shocks).toEqual([{ type: 'MACHINE_DOWN', machineId: 'M-OL-02' }]);
+    expect(trimByMachine.departments?.[0]).toMatchObject({
+      code: 'STORES_TRIM',
+      departmentLabel: 'Trim Stores & Needle Room',
+      slaMinutes: 10,
+      jiraLabel: 'dept-stores',
+    });
+
+    const trimBySqOnly = parseJiraIssueToShocks(
+      {
+        summary: '[TRIM] Thread cone shortage on SQ 3 (line-a)',
+      },
+      PLANT_PRESET.lines
+    );
+    expect(trimBySqOnly.isDisruption).toBe(true);
+    expect(trimBySqOnly.shocks).toEqual([{ type: 'MACHINE_DOWN', machineId: 'M-OL-01' }]);
+    expect(trimBySqOnly.departments?.[0]?.code).toBe('STORES_TRIM');
+  });
 });

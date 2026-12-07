@@ -23,6 +23,7 @@ export interface TriggerEventRecord {
   shocksApplied: ShockEvent[];
   poRiskStatus: string;
   commentedIssueKeys: string[];
+  departmentBadge?: string;
 }
 
 export interface PlantState {

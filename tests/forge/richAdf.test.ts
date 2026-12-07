@@ -81,6 +81,38 @@ describe('Rich Atlassian Document Format (ADF) & Zero-Egress ISO QR', () => {
     expect(statuses).toContain('COUPLE O:P');
   });
 
+  it('includes department dispatch SLA badge and off-standard operator bonus protection in Risk Alert ADF', () => {
+    const po = createDemoPo('2026-12-07', 3);
+    const plan = rebalance(LINE_A, [{ type: 'MACHINE_DOWN', machineId: 'M-OL-02' }]);
+    const doc = buildRiskAlertAdf({
+      triggerIssueKey: 'DES-12',
+      lineName: LINE_A.name,
+      po,
+      shocks: [{ type: 'MACHINE_DOWN', machineId: 'M-OL-02' }],
+      plan,
+      todayDate: '2026-12-07',
+      extraPieces: 316,
+      extraRevenueUsd: 1422,
+      departments: [
+        {
+          code: 'STORES_TRIM',
+          departmentLabel: 'Trim Stores & Needle Room',
+          slaMinutes: 10,
+          jiraLabel: 'dept-stores',
+          offStandardPolicy:
+            'Off-standard material/needle wait attributed to Trim Stores & Needle Room SLA (operator efficiency & fair bonus protected).',
+        },
+      ],
+    });
+
+    assertValidJiraAdf(doc);
+    const nodes = collectAdfNodes(doc);
+    const statuses = nodes
+      .filter((n) => n.type === 'status')
+      .map((n) => (n.attrs as { text: string }).text);
+    expect(statuses).toContain('TRIM STORES & NEEDLE ROOM · 10M SLA');
+  });
+
   it('builds schema-valid Rebalance Applied, Done Recovery, and Multi-Currency Handover ADF documents', () => {
     const po = createDemoPo('2026-12-06', 3);
     const plan = rebalance(LINE_A, DEMO_SHOCKS);
