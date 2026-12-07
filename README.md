@@ -17,6 +17,11 @@
 
 > **Why Jira vs. Traditional Factory Andon Systems?** In export garment plants, existing shop-floor Andon systems notify the **Mechanic** or **Trim / Needle Room** (for broken needle exchanges, thread cones, or elastic) and attribute off-standard lost minutes to the delayed department *after* production is lost—without rebalancing the line while waiting. **LinePulse + Jira** combines **cross-department SLA routing & off-standard operator bonus protection** (`dept-mechanic`, `dept-stores`, `dept-qc`) with **instant deterministic U-line rebalancing (`MACHINE_SWAP` + `Couple O:P`)** so pieces keep flowing while the support team responds.
 
+### Shop-Floor Practitioner Feedback
+
+> *"Reviewing the printable GSD floor sheet and U-shaped machine layout, about 80% of the line-balancing workflow already matches how we run an export sewing floor—with the remaining 20% simply coming down to plugging in each physical garment's exact factory time-study SMVs. On our floor, machine breakdowns and needle or thread shortages alert Mechanics or Stores and log off-standard delay to that department; pairing that same delay attribution with an instant rebalance plan while waiting is genuinely practical."*
+> — **Production Engineer, Export Apparel Manufacturing Plant, Sri Lanka**
+
 ---
 
 ## Install on Your Jira Cloud Site (Public Production Link)
