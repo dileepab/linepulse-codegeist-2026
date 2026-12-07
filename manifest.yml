@@ -214,6 +214,14 @@ app:
     memoryMB: 256
     architecture: arm64
   id: ari:cloud:ecosystem::app/6df7ad47-95f4-4a9a-9f80-a39d8250e9c2
+  rovo:
+    tag: linepuls
+    description: Apparel GSD sewing-line twin, U-line Couple O:P balancer & PO cutoff advisor.
+    keywords:
+      - apparel
+      - manufacturing
+      - gsd
+      - balancing
   compatibility:
     jira:
       required: true
