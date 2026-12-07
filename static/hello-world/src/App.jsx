@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { invoke, view } from '@forge/bridge';
 import CustomStyleDialog from './CustomStyleDialog';
 import DagFlowGraph from './DagFlowGraph';
+import FloorCallDialog from './FloorCallDialog';
 import FloorSheetDialog from './FloorSheetDialog';
 import { CURRENCY_OPTIONS, formatMoney, riskBadgeClass } from './formatUtils';
 import GlossaryDialog from './GlossaryDialog';
@@ -37,6 +38,7 @@ function App() {
   const glossaryRef = useRef(null);
   const customStyleRef = useRef(null);
   const floorSheetRef = useRef(null);
+  const floorCallRef = useRef(null);
 
   const openModalDialog = (dialogRef) => {
     const dlg = dialogRef.current;
@@ -60,6 +62,27 @@ function App() {
     setActionNotice('');
     try {
       const res = await invoke('createCustomStyle', payload);
+      if (res && res.actionNotice) {
+        setActionNotice(res.actionNotice);
+      }
+      setData(res);
+      syncDraftsFromPayload(res);
+      return { ok: true };
+    } catch (err) {
+      const msg = err && err.message ? err.message : String(err);
+      setError(msg);
+      return { ok: false, error: msg };
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDispatchFloorCall = async (payload) => {
+    setBusy(true);
+    setError('');
+    setActionNotice('');
+    try {
+      const res = await invoke('dispatchFloorCall', payload);
       if (res && res.actionNotice) {
         setActionNotice(res.actionNotice);
       }
@@ -1034,16 +1057,33 @@ function App() {
               <div className="lp-card">
                 <div className="lp-section-title">
                   <span>Autonomous Jira Trigger Log</span>
+                  <button
+                    type="button"
+                    className="lp-btn"
+                    disabled={busy || !selectedProjectKey}
+                    onClick={() => openModalDialog(floorCallRef)}
+                    aria-haspopup="dialog"
+                    title="Dispatch a Mechanic, Trim/Needle Room, or QC call to Jira with off-standard delay attribution"
+                  >
+                    + Floor Call (Andon)
+                  </button>
                 </div>
                 {recentEvents.length === 0 ? (
                   <div className="lp-kpi-sub">
-                    Create a Jira issue with <code>[BREAKDOWN] M-OL-02</code> or{' '}
-                    <code>[ABSENT] op-09</code> (or click Seed Jira Demo) to see live trigger alerts.
+                    Create a Jira issue with <code>[BREAKDOWN] M-OL-02</code>, <code>[SUPPLY] Thread / Needle</code>, or{' '}
+                    <code>[ABSENT] op-09</code> (or click <strong>+ Floor Call (Andon)</strong> /{' '}
+                    <strong>Seed Jira Demo</strong>).
                   </div>
                 ) : (
                   recentEvents.slice(0, 5).map((ev) => (
                     <div key={ev.id} className="lp-move-item">
-                      <strong>{ev.issueKey}</strong> ({ev.poRiskStatus}) — {ev.summary}
+                      <strong>{ev.issueKey}</strong> ({ev.poRiskStatus})
+                      {ev.departmentBadge && (
+                        <span className="lp-badge lp-badge-blue" style={{ marginLeft: '6px' }}>
+                          {ev.departmentBadge}
+                        </span>
+                      )}{' '}
+                      — {ev.summary}
                       <div className="lp-kpi-sub">
                         Commented on: {ev.commentedIssueKeys.join(', ') || 'none'}
                       </div>
@@ -1067,6 +1107,13 @@ function App() {
         busy={busy}
         defaultCutoffDate={po.cutoffDate}
         onCreate={handleCreateCustomStyle}
+      />
+      <FloorCallDialog
+        ref={floorCallRef}
+        activeLine={activeLine}
+        selectedProjectKey={selectedProjectKey}
+        busy={busy}
+        onDispatch={handleDispatchFloorCall}
       />
     </div>
   );

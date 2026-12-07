@@ -11,7 +11,7 @@ import {
 } from '../domain';
 import { getJiraIssue, postIssueComment } from './jiraContext';
 import { buildRecoveryAdf, buildRiskAlertAdf } from './richAdf';
-import { computeAlertHash, parseJiraIssueToShocks } from './shockParser';
+import { computeAlertHash, parseJiraIssueToShocks, type DepartmentAttribution } from './shockParser';
 import {
   buildShockSignature,
   ensureShockBuckets,
@@ -65,6 +65,7 @@ export function buildRiskAlertComment(params: {
   todayDate: string;
   extraPieces: number;
   extraRevenueUsd: number;
+  departments?: DepartmentAttribution[];
 }): string[] {
   const beforeRisk = assessPo(params.po, params.plan.before.sim.outputPerHour, params.todayDate);
   const naiveRisk = assessPo(params.po, params.plan.naiveFix.sim.outputPerHour, params.todayDate);
@@ -89,9 +90,15 @@ export function buildRiskAlertComment(params: {
       ? params.plan.moves.slice(0, 4).map((m, idx) => `${idx + 1}. ${m.reason}`)
       : ['No station changes required; current line assignment already matches optimal capacity.'];
 
+  const deptLine =
+    params.departments && params.departments.length > 0
+      ? `Department Dispatch & Attribution: ${params.departments.map((d) => `${d.departmentLabel} (${d.slaMinutes}m SLA)`).join(' + ')} — ${params.departments[0]!.offStandardPolicy}`
+      : null;
+
   return [
     `[LinePulse Autonomous Alert] Triggered by ${params.triggerIssueKey} on ${params.lineName}`,
     `Active Shocks: ${shockSummary}`,
+    ...(deptLine ? [deptLine] : []),
     `Before Rebalance (Raw Shock): ${params.plan.before.sim.outputPerHour.toFixed(1)} pcs/h | Operator Wait: ${params.plan.before.sim.operatorWaitPct.toFixed(1)}% | PO Risk (${params.po.id}, cutoff ${params.po.cutoffDate}): ${beforeRisk.status}`,
     `Naive Fix (Machine Swap Only): ${params.plan.naiveFix.sim.outputPerHour.toFixed(1)} pcs/h | Operator Wait: ${params.plan.naiveFix.sim.operatorWaitPct.toFixed(1)}% | PO Risk: ${naiveRisk.status}`,
     `Supervisor Rule of Thumb (whole-operator moves): ${params.plan.supervisorFix.sim.outputPerHour.toFixed(1)} pcs/h | Operator Wait: ${params.plan.supervisorFix.sim.operatorWaitPct.toFixed(1)}% | PO Risk: ${supervisorRisk.status}`,
@@ -310,6 +317,7 @@ export async function processDisruptionIssue(
     extraRevenueUsd: diff.extraRevenueUSD,
     currency: state.currency,
     fxLkrPerUsd: state.payroll.fxLkrPerUsd,
+    departments: parsed.departments,
   };
   const commentParagraphs = buildRiskAlertComment(alertParams);
   const alertAdf = buildRiskAlertAdf(alertParams);
@@ -328,6 +336,11 @@ export async function processDisruptionIssue(
     commentedKeys.push(issue.key);
   }
 
+  const deptBadge =
+    parsed.departments && parsed.departments.length > 0
+      ? parsed.departments.map((d) => `${d.departmentLabel} · ${d.slaMinutes}m SLA`).join(' + ')
+      : undefined;
+
   state.recentEvents.unshift({
     id: `${Date.now()}-${issue.key}`,
     atIso: new Date().toISOString(),
@@ -337,6 +350,7 @@ export async function processDisruptionIssue(
     shocksApplied: updatedShocks,
     poRiskStatus: afterRisk.status,
     commentedIssueKeys: commentedKeys,
+    ...(deptBadge ? { departmentBadge: deptBadge } : {}),
   });
 
   await savePlantState(state);

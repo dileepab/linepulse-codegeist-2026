@@ -6,6 +6,7 @@ import {
   type RebalancePlan,
   type ShockEvent,
 } from '../domain';
+import type { DepartmentAttribution } from './shockParser';
 
 export type AdfMark = { type: 'strong' | 'em' | 'code' };
 
@@ -175,6 +176,7 @@ export function buildRiskAlertAdf(params: {
   extraRevenueUsd: number;
   currency?: Currency;
   fxLkrPerUsd?: number;
+  departments?: DepartmentAttribution[];
 }): AdfDocument {
   const beforeRisk = assessPo(params.po, params.plan.before.sim.outputPerHour, params.todayDate);
   const naiveRisk = assessPo(params.po, params.plan.naiveFix.sim.outputPerHour, params.todayDate);
@@ -203,6 +205,25 @@ export function buildRiskAlertAdf(params: {
       ? params.plan.moves.slice(0, 6).map(formatMoveInlines)
       : [[adfText('No station changes required; current line assignment already matches optimal capacity.')]];
 
+  const depts = params.departments ?? [];
+  const deptInlines: AdfInlineNode[] = [];
+  if (depts.length > 0) {
+    deptInlines.push(adfText('Dispatched To: ', [{ type: 'strong' }]));
+    depts.forEach((d, idx) => {
+      if (idx > 0) deptInlines.push(adfText(' + '));
+      const badgeColor =
+        d.code === 'STORES_TRIM' ? 'purple' : d.code === 'MECHANIC' ? 'blue' : d.code === 'QUALITY_QC' ? 'yellow' : 'neutral';
+      deptInlines.push(
+        adfStatus(`${d.departmentLabel.toUpperCase()} · ${d.slaMinutes}M SLA`, badgeColor, `dp${idx}`)
+      );
+    });
+    deptInlines.push(
+      adfText(`  |  `),
+      adfText('Off-Standard Attribution: ', [{ type: 'strong' }]),
+      adfText(depts[0]!.offStandardPolicy)
+    );
+  }
+
   return {
     type: 'doc',
     version: 1,
@@ -222,6 +243,7 @@ export function buildRiskAlertAdf(params: {
           adfText('Export PO: ', [{ type: 'strong' }]),
           adfText(`${params.po.id} (Cutoff ${params.po.cutoffDate})`),
         ]),
+        ...(deptInlines.length > 0 ? [adfParagraph(deptInlines)] : []),
       ]),
       adfTable(
         ['Simulation Tier', 'Output Rate', 'Shift Total', 'Operator Wait', 'PO Cutoff SLA'],
