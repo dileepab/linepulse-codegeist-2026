@@ -297,7 +297,8 @@ function App() {
     stationByOp[s.operationId].pieces += s.pieces;
   }
 
-  const isRealGsd = activeLine.dataSource === 'real';
+  const isCustomGsd = activeLine.id.startsWith('line-custom-');
+  const isRealGsd = !isCustomGsd && activeLine.dataSource === 'real';
 
   return (
     <div className="lp-shell">
@@ -308,7 +309,11 @@ function App() {
             <div className="lp-title-row">
               <h1 className="lp-title">LinePulse Execution Twin</h1>
               <span className={`lp-badge ${isRealGsd ? 'lp-badge-green' : 'lp-badge-blue'}`}>
-                {isRealGsd ? 'Anonymized Real GSD Data' : 'Representative Data'}
+                {isCustomGsd
+                  ? 'Custom GSD Style'
+                  : isRealGsd
+                    ? 'Anonymized Real GSD Data'
+                    : 'Representative Data'}
               </span>
               <InfoTip term="dataSource" />
             </div>

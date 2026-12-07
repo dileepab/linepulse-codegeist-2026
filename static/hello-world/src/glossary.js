@@ -38,10 +38,10 @@ export const GLOSSARY = [
   },
   {
     key: 'dataSource',
-    term: 'Anonymized Real GSD Data vs Representative Data',
+    term: 'Anonymized Real GSD Data vs Representative / Custom Data',
     category: 'Preset & Style Basics',
     short:
-      'Anonymized Real GSD Data uses real factory SMVs, operation sequences, machine types, and target tables (with style codes masked). Representative Data uses synthetic benchmark lines.',
+      'Anonymized Real GSD Data uses real factory SMVs, operation sequences, machine types, and target tables (with style codes masked). Representative Data uses synthetic benchmark lines, and Custom GSD Style reflects user-entered or pasted CSV breakdowns.',
   },
 
   // 2. GSD Metrics & Targets

@@ -64,7 +64,7 @@ export default function DagFlowGraph({
   plan,
   shocks,
 }) {
-  const [mode, setMode] = useState('before');
+  const [mode, setMode] = useState('after');
   const [selectedOpId, setSelectedOpId] = useState(null);
 
   const operations = activeLine.style.operations;
@@ -72,21 +72,33 @@ export default function DagFlowGraph({
 
   const naiveCap = naiveFix ? naiveFix.capacity : plan.naiveFix.capacity;
   const naiveSim = naiveFix ? naiveFix.sim : plan.naiveFix.sim;
+  const supervisorPlan = plan.supervisorFix || null;
+  const viewMode = mode === 'supervisor' && !supervisorPlan ? 'after' : mode;
 
   const simData =
-    mode === 'before' ? baseline.sim : mode === 'naive' ? naiveSim : plan.after.sim;
+    viewMode === 'before'
+      ? baseline.sim
+      : viewMode === 'naive'
+        ? naiveSim
+        : viewMode === 'supervisor'
+          ? supervisorPlan.sim
+          : plan.after.sim;
   const capObjMap =
-    mode === 'before'
+    viewMode === 'before'
       ? baseline.capacity.perOperation
-      : mode === 'naive'
+      : viewMode === 'naive'
         ? naiveCap.perOperation
-        : plan.after.capacity.perOperation;
+        : viewMode === 'supervisor'
+          ? supervisorPlan.capacity.perOperation
+          : plan.after.capacity.perOperation;
   const lineView =
-    mode === 'before'
+    viewMode === 'before'
       ? activeLine
-      : mode === 'naive'
+      : viewMode === 'naive'
         ? plan.naiveFix.line
-        : plan.after.line;
+        : viewMode === 'supervisor'
+          ? supervisorPlan.line
+          : plan.after.line;
   const bottleneckId = simData.bottleneckOperationId;
 
   const capMap = useMemo(() => {
@@ -141,11 +153,13 @@ export default function DagFlowGraph({
           <code>{activeLine.style.name}</code>
           <InfoTip term="dag" />
           <span className="lp-kpi-sub" style={{ marginLeft: '10px' }}>
-            {mode === 'before'
+            {viewMode === 'before'
               ? `Before: ${effectiveBeforeRate.toFixed(1)} pcs/h · Bottleneck: ${bottleneckId}`
-              : mode === 'naive'
+              : viewMode === 'naive'
                 ? `Naive Swap: ${effectiveNaiveRate.toFixed(1)} pcs/h · Bottleneck: ${bottleneckId}`
-                : `After Rebalance: ${effectiveAfterRate.toFixed(1)} pcs/h · Bottleneck: ${bottleneckId}`}
+                : viewMode === 'supervisor'
+                  ? `Supervisor Rule: ${supervisorPlan.sim.outputPerHour.toFixed(1)} pcs/h · Bottleneck: ${bottleneckId}`
+                  : `After Rebalance: ${effectiveAfterRate.toFixed(1)} pcs/h · Bottleneck: ${bottleneckId}`}
           </span>
         </div>
 
@@ -153,21 +167,31 @@ export default function DagFlowGraph({
           <div className="lp-segmented">
             <button
               type="button"
-              className={`lp-seg-btn ${mode === 'before' ? 'active' : ''}`}
+              className={`lp-seg-btn ${viewMode === 'before' ? 'active' : ''}`}
               onClick={() => setMode('before')}
             >
               Baseline ({effectiveBeforeRate.toFixed(1)})
             </button>
             <button
               type="button"
-              className={`lp-seg-btn ${mode === 'naive' ? 'active naive' : ''}`}
+              className={`lp-seg-btn ${viewMode === 'naive' ? 'active naive' : ''}`}
               onClick={() => setMode('naive')}
             >
               Naive Swap ({effectiveNaiveRate.toFixed(1)})
             </button>
+            {supervisorPlan && (
+              <button
+                type="button"
+                className={`lp-seg-btn ${viewMode === 'supervisor' ? 'active naive' : ''}`}
+                onClick={() => setMode('supervisor')}
+                title="Whole-operator moves a floor supervisor would make by hand (no Couple O:P splitting)"
+              >
+                Supervisor Rule ({supervisorPlan.sim.outputPerHour.toFixed(1)})
+              </button>
+            )}
             <button
               type="button"
-              className={`lp-seg-btn ${mode === 'after' ? 'active after' : ''}`}
+              className={`lp-seg-btn ${viewMode === 'after' ? 'active after' : ''}`}
               onClick={() => setMode('after')}
             >
               Rebalanced ({effectiveAfterRate.toFixed(1)} pcs/h)
@@ -186,7 +210,7 @@ export default function DagFlowGraph({
         </span>
         <span className="lp-kpi-sub">
           {shocks.length > 0 ? `${shocks.length} active floor shock(s)` : 'Nominal line conditions'}
-          {hasMoves && mode !== 'after' ? ' — switch to Rebalanced to watch bottleneck recover' : ''}
+          {hasMoves && viewMode !== 'after' ? ' — switch to Rebalanced to watch bottleneck recover' : ''}
         </span>
       </div>
 
@@ -228,9 +252,9 @@ export default function DagFlowGraph({
               const isEdgeHot =
                 capMap[predId]?.isZero || capMap[op.id]?.isBottleneck;
               const edgeStroke =
-                isEdgeHot && mode === 'before'
+                isEdgeHot && viewMode === 'before'
                   ? '#de350b'
-                  : isEdgeHot && mode === 'naive'
+                  : isEdgeHot && (viewMode === 'naive' || viewMode === 'supervisor')
                     ? '#ff8b00'
                     : '#97a0af';
               return (
@@ -239,8 +263,8 @@ export default function DagFlowGraph({
                   d={d}
                   fill="none"
                   stroke={edgeStroke}
-                  strokeWidth={isEdgeHot && mode !== 'after' ? 2.2 : 1.6}
-                  strokeDasharray={mode === 'after' ? '5 3' : undefined}
+                  strokeWidth={isEdgeHot && viewMode !== 'after' ? 2.2 : 1.6}
+                  strokeDasharray={viewMode === 'after' ? '5 3' : undefined}
                   markerEnd="url(#lp-arrow)"
                 />
               );
@@ -257,7 +281,7 @@ export default function DagFlowGraph({
             let stroke = '#00875a';
             let textCol = '#006644';
             if (st.isZero || st.isBottleneck) {
-              if (mode === 'after' && !st.isZero) {
+              if ((viewMode === 'after' || viewMode === 'supervisor') && !st.isZero) {
                 fill = '#fffae6';
                 stroke = '#ff991f';
                 textCol = '#974f0c';
@@ -311,7 +335,7 @@ export default function DagFlowGraph({
             <code>{selectedOp.machineType}</code> · SMV {selectedOp.smvMin} min
           </div>
           <div className="lp-kpi-sub" style={{ marginTop: '4px' }}>
-            Assigned ({mode}):{' '}
+            Assigned ({viewMode}):{' '}
             {selectedStats.assignments.length === 0
               ? 'None (starving downstream operations)'
               : selectedStats.assignments
