@@ -26,7 +26,7 @@ export default function HandoverTab({
       <div className="lp-banner">
         <div>
           <strong>Shift Handover &amp; Fair Operator Bonus Sheet</strong> ({activeLine.name} ·{' '}
-          {activeLine.dataSource} data)
+          {activeLine.id.startsWith('line-custom-') ? 'custom GSD' : activeLine.dataSource} data)
           <div className="lp-kpi-sub">
             Export PO: {po.id} (Cutoff {po.cutoffDate}) · Target PO Issue:{' '}
             <strong>{seeded ? seeded.poIssueKey : 'Seed Jira Demo first'}</strong>

@@ -54,7 +54,7 @@ export default function IssuePanelView({
             {ctx.isPoIssue && <span className="lp-badge lp-badge-blue">Export PO</span>}
             {ctx.isDisruption && <span className="lp-badge lp-badge-red">Floor Shock</span>}
             <div className="lp-kpi-sub" style={{ marginTop: '2px' }}>
-              {ctx.lineName} ({data.activeLine.dataSource} data)
+              {ctx.lineName} ({data.activeLine.id.startsWith('line-custom-') ? 'custom GSD' : data.activeLine.dataSource} data)
             </div>
           </div>
         </div>
