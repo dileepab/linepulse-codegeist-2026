@@ -9,7 +9,7 @@ import {
   type RebalancePlan,
   type ShockEvent,
 } from '../domain';
-import { getJiraIssue, postIssueComment } from './jiraContext';
+import { getJiraIssueAsApp, postIssueComment, postIssueCommentAsApp } from './jiraContext';
 import { buildRecoveryAdf, buildRiskAlertAdf } from './richAdf';
 import { computeAlertHash, parseJiraIssueToShocks, type DepartmentAttribution } from './shockParser';
 import {
@@ -146,7 +146,8 @@ export async function processDisruptionIssue(
     projectKey?: string;
     isDone?: boolean;
   },
-  todayDate: string
+  todayDate: string,
+  commentPoster: typeof postIssueComment = postIssueComment
 ): Promise<{ handled: boolean; state: PlantState }> {
   ensureShockBuckets(state);
 
@@ -205,12 +206,12 @@ export async function processDisruptionIssue(
     const nowMs = Date.now();
 
     if (targetPoIssueKey && targetPoIssueKey !== issue.key) {
-      await postIssueComment(targetPoIssueKey, recoveryParagraphs, recoveryAdf);
+      await commentPoster(targetPoIssueKey, recoveryParagraphs, recoveryAdf);
       state.lastAlertHashes[targetPoIssueKey] = computeAlertHash(line, remainingShocks, state.po);
       recordCommentCooldown(state, targetPoIssueKey, recoverySig, nowMs);
       commentedKeys.push(targetPoIssueKey);
     }
-    await postIssueComment(issue.key, recoveryParagraphs, recoveryAdf);
+    await commentPoster(issue.key, recoveryParagraphs, recoveryAdf);
     delete state.lastAlertHashes[`issue:${issue.key}`];
     recordCommentCooldown(state, issue.key, recoverySig, nowMs);
     commentedKeys.push(issue.key);
@@ -324,13 +325,13 @@ export async function processDisruptionIssue(
 
   const commentedKeys: string[] = [];
   if (targetPoIssueKey && targetPoIssueKey !== issue.key && !poAlreadyAlerted) {
-    await postIssueComment(targetPoIssueKey, commentParagraphs, alertAdf);
+    await commentPoster(targetPoIssueKey, commentParagraphs, alertAdf);
     state.lastAlertHashes[targetPoIssueKey] = hash;
     recordCommentCooldown(state, targetPoIssueKey, shockSignature, nowMs);
     commentedKeys.push(targetPoIssueKey);
   }
   if (!issueAlreadyAlerted) {
-    await postIssueComment(issue.key, commentParagraphs, alertAdf);
+    await commentPoster(issue.key, commentParagraphs, alertAdf);
     state.lastAlertHashes[issueDedupeKey] = hash;
     recordCommentCooldown(state, issue.key, shockSignature, nowMs);
     commentedKeys.push(issue.key);
@@ -374,7 +375,7 @@ export async function handleJiraIssueTrigger(event: JiraIssueEventPayload): Prom
   let statusObj = event.issue?.fields?.status;
 
   if (!summary) {
-    const fetched = await getJiraIssue(issueKey);
+    const fetched = await getJiraIssueAsApp(issueKey);
     summary = fetched.fields.summary;
     description = description ?? fetched.fields.description;
     labels = labels ?? fetched.fields.labels;
@@ -399,6 +400,7 @@ export async function handleJiraIssueTrigger(event: JiraIssueEventPayload): Prom
       projectKey,
       isDone,
     },
-    todayDate
+    todayDate,
+    postIssueCommentAsApp
   );
 }

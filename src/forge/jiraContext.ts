@@ -1,4 +1,4 @@
-import { asApp, route } from '@forge/api';
+import { asApp, asUser, route } from '@forge/api';
 import type { AdfDocument } from './richAdf';
 
 export interface JiraProjectSummary {
@@ -31,9 +31,9 @@ export function buildAdfDocument(paragraphs: string[]) {
   };
 }
 
-/** Lists accessible Jira projects for the judge/supervisor project selector dropdown. */
+/** Lists accessible Jira projects for the judge/supervisor project selector dropdown (enforces caller permissions via asUser). */
 export async function listJiraProjects(): Promise<JiraProjectSummary[]> {
-  const res = await asApp().requestJira(route`/rest/api/3/project/search?maxResults=50&orderBy=name`);
+  const res = await asUser().requestJira(route`/rest/api/3/project/search?maxResults=50&orderBy=name`);
   if (!res.ok) {
     throw new Error(`Failed to list Jira projects (${res.status})`);
   }
@@ -48,7 +48,7 @@ export async function listJiraProjects(): Promise<JiraProjectSummary[]> {
 
 /** Picks a valid non-subtask issue type id for any Jira project (classic or team-managed). */
 async function resolveStandardIssueTypeId(projectKey: string): Promise<string> {
-  const res = await asApp().requestJira(route`/rest/api/3/project/${projectKey}`);
+  const res = await asUser().requestJira(route`/rest/api/3/project/${projectKey}`);
   if (!res.ok) {
     throw new Error(`Failed to load project "${projectKey}" metadata (${res.status})`);
   }
@@ -66,7 +66,7 @@ async function resolveStandardIssueTypeId(projectKey: string): Promise<string> {
   return preferred.id;
 }
 
-/** Creates a Jira issue inside an existing project without relying on custom issue types. */
+/** Creates a Jira issue inside an existing project on behalf of the authenticated user. */
 export async function createJiraIssue(params: {
   projectKey: string;
   summary: string;
@@ -74,7 +74,7 @@ export async function createJiraIssue(params: {
   labels: string[];
 }): Promise<{ id: string; key: string }> {
   const issueTypeId = await resolveStandardIssueTypeId(params.projectKey);
-  const res = await asApp().requestJira(route`/rest/api/3/issue`, {
+  const res = await asUser().requestJira(route`/rest/api/3/issue`, {
     method: 'POST',
     headers: {
       Accept: 'application/json',
@@ -97,8 +97,20 @@ export async function createJiraIssue(params: {
   return (await res.json()) as { id: string; key: string };
 }
 
-/** Fetches full issue metadata + description + labels + assignee for agent/trigger inspection. */
+/** Fetches full issue metadata + description + labels + assignee on behalf of the authenticated user. */
 export async function getJiraIssue(issueKey: string): Promise<JiraIssueRecord> {
+  const res = await asUser().requestJira(
+    route`/rest/api/3/issue/${issueKey}?fields=summary,description,labels,status,project,assignee`
+  );
+  if (!res.ok) {
+    const errText = await res.text();
+    throw new Error(`Failed to fetch Jira issue ${issueKey} (${res.status}): ${errText}`);
+  }
+  return (await res.json()) as JiraIssueRecord;
+}
+
+/** Background product-event trigger helper (avi:jira:*) where no interactive user token exists. */
+export async function getJiraIssueAsApp(issueKey: string): Promise<JiraIssueRecord> {
   const res = await asApp().requestJira(
     route`/rest/api/3/issue/${issueKey}?fields=summary,description,labels,status,project,assignee`
   );
@@ -109,14 +121,36 @@ export async function getJiraIssue(issueKey: string): Promise<JiraIssueRecord> {
   return (await res.json()) as JiraIssueRecord;
 }
 
-/** Checks whether a Jira issue key still exists and is accessible. */
+/** Checks whether a Jira issue key still exists and is accessible to the current user. */
 export async function issueExists(issueKey: string): Promise<boolean> {
-  const res = await asApp().requestJira(route`/rest/api/3/issue/${issueKey}?fields=summary`);
+  const res = await asUser().requestJira(route`/rest/api/3/issue/${issueKey}?fields=summary`);
   return res.ok;
 }
 
-/** Posts a structured ADF comment onto a Jira issue (uses rich native ADF tables/panels/lozenges when provided). */
+/** Posts a structured ADF comment onto a Jira issue on behalf of the authenticated user. */
 export async function postIssueComment(
+  issueKey: string,
+  paragraphs: string[],
+  richAdf?: AdfDocument
+): Promise<void> {
+  const res = await asUser().requestJira(route`/rest/api/3/issue/${issueKey}/comment`, {
+    method: 'POST',
+    headers: {
+      Accept: 'application/json',
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      body: richAdf ?? buildAdfDocument(paragraphs),
+    }),
+  });
+  if (!res.ok) {
+    const errText = await res.text();
+    throw new Error(`Failed to post comment on ${issueKey} (${res.status}): ${errText}`);
+  }
+}
+
+/** Background product-event trigger helper (avi:jira:*) for autonomous disruption & recovery alerts. */
+export async function postIssueCommentAsApp(
   issueKey: string,
   paragraphs: string[],
   richAdf?: AdfDocument
@@ -137,9 +171,9 @@ export async function postIssueComment(
   }
 }
 
-/** Searches recent open issues in a Jira project via the enhanced JQL endpoint. */
+/** Searches recent open issues in a Jira project on behalf of the authenticated user. */
 export async function searchOpenProjectIssues(projectKey: string): Promise<JiraIssueRecord[]> {
-  const res = await asApp().requestJira(route`/rest/api/3/search/jql`, {
+  const res = await asUser().requestJira(route`/rest/api/3/search/jql`, {
     method: 'POST',
     headers: {
       Accept: 'application/json',
@@ -159,9 +193,9 @@ export async function searchOpenProjectIssues(projectKey: string): Promise<JiraI
   return data.issues ?? [];
 }
 
-/** Best-effort deletion of seeded issues during Reset (ignores already-deleted items). */
+/** Best-effort deletion of seeded issues during Reset on behalf of the authenticated user. */
 export async function deleteIssueIfExists(issueKey: string): Promise<void> {
-  await asApp().requestJira(route`/rest/api/3/issue/${issueKey}`, {
+  await asUser().requestJira(route`/rest/api/3/issue/${issueKey}`, {
     method: 'DELETE',
   });
 }
