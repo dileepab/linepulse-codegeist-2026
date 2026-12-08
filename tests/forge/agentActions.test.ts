@@ -50,7 +50,17 @@ vi.mock('../../src/forge/jiraContext', async () => {
       }
       return hit;
     }),
+    getJiraIssueAsApp: vi.fn(async (issueKey: string) => {
+      const hit = mocks.jiraIssues.get(issueKey);
+      if (!hit) {
+        throw new Error(`Missing mock Jira issue ${issueKey}`);
+      }
+      return hit;
+    }),
     postIssueComment: vi.fn(async (issueKey: string, paragraphs: string[]) => {
+      mocks.comments.push({ issueKey, paragraphs });
+    }),
+    postIssueCommentAsApp: vi.fn(async (issueKey: string, paragraphs: string[]) => {
       mocks.comments.push({ issueKey, paragraphs });
     }),
   };
