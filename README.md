@@ -12,6 +12,7 @@
 
 - **Primary Category:** Apps for Specialized Industries *(Apparel & Garment Manufacturing)*
 - **Bonus Targets:** Best Agents (`rovo:agent` + `action` + `rovo:skill`) + Best app with Atlassian MCP (`rovo:mcp`)
+- **1-Click Claim & Benchmark Proof Ledger:** [**Verify Every Claim Yourself (`CLAIMS.md`) →**](CLAIMS.md)
 
 **LinePulse** turns reactive garment factory floor disruptions (machine breakdowns, thread/needle/trim shortages, operator absences, quality holds) logged in Jira into a **deterministic discrete-time Sewing Line Digital Twin**, helping industrial engineers and line supervisors across global apparel manufacturing hubs dispatch department-routed Andon calls (`Mechanic`, `Trim Stores & Needle Room`, `Quality`), rebalance U-shaped sewing lines in seconds, print A4 GSD floor balancing sheets (`Print / PDF`, `HTML`, `CSV`) & **zero-egress SVG sewing machine QR labels**, protect export Purchase Order (PO) vessel cutoff SLAs with rich **Atlassian Document Format (ADF) 4-tier tables & off-standard delay attribution**, and publish transparent shift handover pay & bonus ledgers across **7 global currencies** (`USD`, `EUR`, `VND`, `BDT`, `INR`, `LKR`, `MXN`).
 
