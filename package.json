@@ -10,6 +10,7 @@
   "scripts": {
     "test": "vitest run",
     "test:watch": "vitest",
+    "benchmark": "vitest run --config vitest.benchmark.config.mts",
     "typecheck": "tsc --noEmit",
     "ui:build": "npm --prefix static/hello-world run build"
   },
