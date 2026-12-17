@@ -6,6 +6,7 @@ import {
   LINE_GSD_BRIEF,
   addSpareMachineToLine,
   buildCustomGsdLine,
+  parseGsdPasteRows,
   parseGsdPasteText,
   rebalance,
   removeSpareMachineFromLine,
@@ -158,5 +159,117 @@ describe('customStyle', () => {
     expect(LINE_GSD_BRA.style.operations[2]?.attachment).toBe('ELASTIC ATTACH FOOT + DEVICER');
     expect(LINE_GSD_BRIEF.style.operations[2]?.bight).toBe('3.2');
     expect(LINE_GSD_BODY.style.operations[9]?.attachment).toBe('E18-U9-SL+DIVISER');
+  });
+
+  describe('8-column GSD paste: invalid SMV rows, comma decimals, blank SQ and skip report', () => {
+    const header = 'SQ\tDES.NO\tOPERATION\tSPCM\tM/C\tBIGHT\tATTACHMENT\tSMV';
+
+    it('skips an 8-column row whose SMV is 0 or blank instead of re-reading it as a 4-column ghost op', () => {
+      const tsv = [
+        header,
+        '1\t50\tFuse collar\t6\tMANU\t\tJIG\t0.24',
+        '2\t70\tAttach pocket\t6\tSNLS\t\tEDGE GUIDE\t0',
+        '3\t90\tJoin placket\t6\tSNLS\t\tBINDER\t',
+        '4\t110\tJoin shoulder\t6\tOL2N\t5.0\tTAPE\t1.068',
+      ].join('\n');
+
+      const { operations, skippedLines } = parseGsdPasteRows(tsv);
+      expect(operations.map((o) => o.name)).toEqual(['Fuse collar', 'Join shoulder']);
+      expect(operations.map((o) => o.smvMin)).toEqual([0.24, 1.068]);
+      expect(operations.some((o) => o.name === '70' || o.name === '90')).toBe(false);
+      expect(skippedLines).toEqual([3, 4]);
+      expect(parseGsdPasteText(tsv).map((o) => o.name)).toEqual(['Fuse collar', 'Join shoulder']);
+    });
+
+    it('accepts a comma decimal SMV ("0,24") in tab-separated rows', () => {
+      const tsv = [
+        '1\t50\tFuse collar\t6\tMANU\t\tJIG\t0,24',
+        '2\t70\tAttach pocket\t6\tSNLS\t\tEDGE GUIDE\t1,068',
+        '3\tClose side seams\tOL2N\t0,44',
+      ].join('\n');
+
+      const { operations, skippedLines } = parseGsdPasteRows(tsv);
+      expect(skippedLines).toEqual([]);
+      expect(operations).toEqual([
+        expect.objectContaining({ seqNo: 1, desNo: '50', name: 'Fuse collar', machineCode: 'MANU', smvMin: 0.24 }),
+        expect.objectContaining({ seqNo: 2, desNo: '70', name: 'Attach pocket', machineCode: 'SNLS', smvMin: 1.068 }),
+        expect.objectContaining({ seqNo: 3, name: 'Close side seams', machineCode: 'OL2N', smvMin: 0.44 }),
+      ]);
+    });
+
+    it('keeps columns in place when the SQ cell is blank (leading tab)', () => {
+      const tsv = [
+        '\t50\tFuse collar\t6\tMANU\t\tJIG\t0.24',
+        '\t70\tAttach pocket\t6\tSNLS\t\tEDGE GUIDE\t0.42',
+      ].join('\n');
+
+      const operations = parseGsdPasteText(tsv);
+      expect(operations).toEqual([
+        { desNo: '50', name: 'Fuse collar', spcm: '6', machineCode: 'MANU', attachment: 'JIG', smvMin: 0.24 },
+        { desNo: '70', name: 'Attach pocket', spcm: '6', machineCode: 'SNLS', attachment: 'EDGE GUIDE', smvMin: 0.42 },
+      ]);
+    });
+
+    it('reports skipped data rows by line number but not blanks, comments, headers or TOTAL rows', () => {
+      const text = [
+        '# GSD export', // 1
+        'Operation, M/C, SMV', // 2 header
+        'Square neck binding, FLFB, 0.38', // 3
+        '', // 4
+        'Pocket attach, SNLS', // 5 too few columns
+        'Hem bottom, FLFB, abc', // 6 non-numeric SMV
+        'Close side seams, OL2N, 0.44', // 7
+        'TOTAL, , 0.82', // 8
+      ].join('\n');
+
+      const { operations, skippedLines } = parseGsdPasteRows(text);
+      expect(operations.map((o) => o.name)).toEqual(['Square neck binding', 'Close side seams']);
+      expect(skippedLines).toEqual([5, 6]);
+    });
+
+    it('still reads narrow 4-column rows padded with empty cells, and names skipped rows in the error', () => {
+      const padded = ['1\tJoin shoulders\tOL2N\t0.32\t\t\t\t\t', '2\tAttach collar\tSNLS\t0.58\t\t\t\t\t'].join('\n');
+      expect(parseGsdPasteText(padded).map((o) => [o.name, o.machineCode, o.smvMin])).toEqual([
+        ['Join shoulders', 'OL2N', 0.32],
+        ['Attach collar', 'SNLS', 0.58],
+      ]);
+
+      const mostlyBad = [header, '1\t50\tFuse collar\t6\tMANU\t\tJIG\t0', '2\t70\tAttach pocket\t6\tSNLS\t\t\t0.42'].join('\n');
+      expect(() => parseGsdPasteText(mostlyBad)).toThrow(/Skipped rows: line 2\./);
+    });
+
+    it('ignores GRAND TOTAL / Sub Total rows with a blank SQ cell instead of adding them as operations', () => {
+      for (const label of ['GRAND TOTAL', 'Grand Total', 'Sub Total', 'SUBTOTAL', 'Sub-total', 'TOTAL', 'Total:']) {
+        const tsv = [
+          header,
+          '1\t50\tFuse collar\t6\tMANU\t\tJIG\t0.24',
+          '2\t70\tAttach pocket\t6\tSNLS\t\tEDGE GUIDE\t0.42',
+          `\t\t${label}\t\t\t\t\t0.66`,
+        ].join('\n');
+
+        const { operations, skippedLines } = parseGsdPasteRows(tsv);
+        expect(operations.map((o) => o.name), label).toEqual(['Fuse collar', 'Attach pocket']);
+        expect(skippedLines, label).toEqual([]);
+      }
+    });
+
+    it('skips a full-GSD row whose trailing blank cells were dropped instead of re-reading it as a 4-column ghost op', () => {
+      const csv = [
+        'SQ,DES.NO,OPERATION,SPCM,M/C,BIGHT,ATTACHMENT,SMV',
+        '1,50,Fuse collar,6,MANU,,JIG,0.24',
+        '2,70,Attach pocket,6,SNLS', // no SMV: trailing blanks dropped
+        '3,90,Join placket,6,SNLS,,BINDER,0.56',
+        '4,110,Join shoulder,6,OL2N', // no SMV: trailing blanks dropped
+        '5,Close side seams,OL2N,0.44', // 4-column row in the same paste still reads as SQ, Operation, M/C, SMV
+      ].join('\n');
+
+      const { operations, skippedLines } = parseGsdPasteRows(csv);
+      expect(operations.map((o) => [o.name, o.machineCode, o.smvMin])).toEqual([
+        ['Fuse collar', 'MANU', 0.24],
+        ['Join placket', 'SNLS', 0.56],
+        ['Close side seams', 'OL2N', 0.44],
+      ]);
+      expect(skippedLines).toEqual([3, 5]);
+    });
   });
 });

@@ -68,6 +68,11 @@ export interface ProductionLine {
   operators: Operator[];
   machines: Machine[];
   assignments: Assignment[];
+  /**
+   * Station assignment from before the first committed rebalance under active shocks. Restored (and
+   * removed) once the line has no shocks left, so returning operators get their stations back.
+   */
+  baselineAssignments?: Assignment[];
   wipCap: number;
   shiftMinutes: number;
   dataSource: 'real' | 'representative';

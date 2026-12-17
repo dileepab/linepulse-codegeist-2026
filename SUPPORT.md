@@ -32,4 +32,4 @@ When reporting an issue, please include:
 Select any existing Jira project in the top bar of LinePulse and click **`Seed Jira Demo`**. LinePulse will create a sample Export PO issue and a Floor Disruption issue and post a 4-tier native ADF rebalance table automatically.
 
 ### Q4. How do I reset all demo data or custom GSD styles?
-Click **`Reset`** in the top toolbar of the LinePulse Command Center to restore default presets and clear active floor shocks stored in Forge KVS.
+Click **`Reset`** in the top toolbar of the LinePulse Command Center, then click it again within 5 seconds (the armed button reads **`Click again to reset`**). The second click restores the default presets, removes custom GSD styles, clears active floor shocks stored in Forge KVS, and deletes the two Jira issues that **`Seed Jira Demo`** created (the Export PO and the Floor Disruption), if your Jira permissions allow deleting issues (otherwise delete them by hand). Your other Jira issues are not touched.

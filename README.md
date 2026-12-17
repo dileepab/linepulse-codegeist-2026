@@ -2,7 +2,7 @@
 
 ![Atlassian Forge](https://img.shields.io/badge/Atlassian_Forge-nodejs24.x-0052CC?logo=atlassian&logoColor=white)
 ![Runs on Atlassian](https://img.shields.io/badge/Runs_on_Atlassian-100%25_Zero_Egress-00875A)
-![Tests](https://img.shields.io/badge/Vitest-79%2F79_Passing-36B37E?logo=vitest&logoColor=white)
+![Tests](https://img.shields.io/badge/Vitest-171%2F171_Passing-36B37E?logo=vitest&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-Strict_Checked-3178C6?logo=typescript&logoColor=white)
 ![Category](https://img.shields.io/badge/Codegeist_2026-Specialized_Industries-2684FF)
 
@@ -34,7 +34,7 @@ On the demo line: **0 pcs/h (raw shock) → 59.4 (machine swap) → 89.0 (superv
 
 It runs entirely on Atlassian Forge with zero external servers: Jira triggers, an issue panel, a full-page app, a Rovo agent, a Rovo MCP server and a reusable skill. **Rovo is optional**: everything above works on any Jira Cloud site.
 
-**Also included:** shop-floor Andon calls to the Mechanic and the Trim & Needle stores (with the delay charged to that department, not to the operators' bonus), a printable A4 line-balancing sheet, QR stickers for machines, a custom style importer (paste your own operation list), an operator skill matrix, and shift handover pay sheets in 7 currencies.
+**Also included:** shop-floor Andon calls to the Mechanic and the Trim & Needle stores (routed with that department's response SLA, lost minutes beyond the SLA attributed in the ticket to that department as off-standard delay, and the station held until the ticket is Done while LinePulse rebalances), a printable A4 line-balancing sheet, QR stickers for machines, a custom style importer (paste your own operation list), an operator skill matrix, and shift handover pay sheets in 7 currencies.
 
 - **Category:** Apps for Specialized Industries *(apparel & garment manufacturing)*
 - **Bonus prizes:** Best Agents (`rovo:agent` + `action` + `rovo:skill`) · Best app with Atlassian MCP (`rovo:mcp`)
@@ -61,14 +61,14 @@ Judges can install the deployed `production` version (`Runs on Atlassian` eligib
 
 ## Verified Simulation & Line-Balancing Benchmarks
 
-Every number in this table is deterministically reproduced by `npm test` (`src/domain/simulator.ts` + `src/domain/balancer.ts`), and the stress check below by `npm run benchmark`, under simultaneous machine breakdowns and operator absences—using identical `SMV`, identical operator skill matrices, and identical physical machine pools. LinePulse is compared against **two baselines**:
+Every number in this table is deterministically reproduced by `npm test` ([`tests/domain/benchmarkTable.test.ts`](tests/domain/benchmarkTable.test.ts) recomputes each row with `src/domain/simulator.ts` + `src/domain/balancer.ts`), and the stress check below by `npm run benchmark`, under simultaneous machine breakdowns and operator absences—using identical `SMV`, identical operator skill matrices, and identical physical machine pools. LinePulse is compared against **two baselines**:
 
 - **Naive Machine Swap** — only swaps broken machines to standby spares.
 - **Supervisor Rule of Thumb** *(realistic manual baseline)* — the whole-operator moves an experienced floor supervisor makes by hand: fill every empty station with a skilled floater or a helper from a multi-operator station, then move helpers from the fastest station to the slowest while output improves. No `Couple O:P` splitting, no station swaps, no shared-machine time-slicing.
 
 | Garment Line / Preset | Staffing & Ops | Raw Shock | Naive Swap | Supervisor Rule | **LinePulse** | **Gain vs Supervisor** | Operator Wait (Supervisor → LinePulse) |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| **`Line A`** — Crew-neck Basic Tee *(Demo)* | `15` Ops · `12` SQ (`3.75` SMV) | `0.0` | `59.4` | `89.0` | **`99.0 pcs/h`** | **`+11%`** *(+67% vs naive)* | `25.4%` → `17.4%` |
+| **`Line A`** — Crew-neck Basic Tee *(Demo)* | `15` Mo · `12` SQ (`5.550` SMV) | `0.0` | `59.4` | `89.0` | **`99.0 pcs/h`** | **`+11%`** *(+67% vs naive)* | `25.4%` → `17.4%` |
 | **`GSD-BRA-01`** — Classic Cup Bra *(Real GSD)* | `16` Mo · `14` SQ (`6.936` SMV) | `0.0` | `0.0` | `66.6` | **`103.3 pcs/h`** | **`+55%`** | `37.6%` → `8.0%` |
 | **`GSD-BRIEF-01`** — Seamless Brief *(Real GSD)* | **`8` Mo → `11` SQ** (`3.002` SMV) | `0.0` | `0.0` | `0.0` | **`118.9 pcs/h`** | **Only `Couple O:P` restarts the line** | `92.0%` → `6.4%` |
 | **`GSD-BODY-01`** — Bodysuit Bra *(Real GSD)* | `16` Mo · `16` SQ (`8.691` SMV) | `0.0` | `0.0` | `67.1` | **`88.6 pcs/h`** | **`+32%`** | `29.0%` → `10.7%` |
@@ -98,7 +98,7 @@ Every number in this table is deterministically reproduced by `npm test` (`src/d
 6. **In-Issue Context (`jira:issuePanel`) & Automatic `Done` Recovery:** Open the Floor Disruption issue in Jira, launch **LinePulse Floor Twin** from issue app actions (with 7-currency FOB display and inline **`Print Floor Sheet`** / **`Machine QR`** access), inspect the native ADF 4-tier table + colored status lozenges, then transition the issue status to **Done** to watch LinePulse automatically clear that ticket's floor shocks and post `[LinePulse Line Recovered]`.
 7. **Rovo Chat (`rovo:agent` + `rovo:mcp` + `rovo:skill`):** Open **Rovo Chat**, select the **LinePulse** agent, and prompt:
    - `"Simulate M-OL-02 down and op-09 absent on Line A"`
-   - `"Will PO-2041 make Friday's vessel cutoff?"`
+   - `"Will PO-2041 make its vessel cutoff?"`
 
 ---
 
@@ -107,7 +107,7 @@ Every number in this table is deterministically reproduced by `npm test` (`src/d
 ```mermaid
 flowchart LR
   subgraph Jira["Atlassian Jira & Rovo Surfaces"]
-    T["Autonomous Issue Triggers<br/>created · updated · assigned"]
+    T["Autonomous Issue Triggers<br/>created · updated"]
     IP["Inline Issue Panel<br/>LinePulse Floor Twin"]
     CC["Command Center UI<br/>U-Line · DAG · Skill Matrix"]
     RC["Rovo Agent & MCP<br/>linepulse-agent · linepulse-mcp"]
@@ -133,11 +133,11 @@ flowchart LR
 ```
 
 - **Zero External Egress:** Simulation physics, multi-skill line balancing, relative PO cutoff risk math (auto-healing stale non-custom cutoff dates across future judging windows), shift economics, and Forge KVS persistence execute 100% inside **Atlassian Forge**.
-- **Autonomous Jira Triggers, Lifecycle Recovery & Loop Guard:** `src/forge/eventTriggers.ts` listens for Jira issue created, updated, and assigned events (`ignoreSelf: true`), tracks per-issue shocks separately from manual UI shocks (`issueShocksByLine` + `manualShocksByLine`), clears closed (`Done`) ticket shocks automatically, and enforces a 2-minute `(issueKey, shockSignature)` cooldown guard in `src/forge/storage.ts`.
+- **Autonomous Jira Triggers, Lifecycle Recovery & Loop Guard:** `src/forge/eventTriggers.ts` listens for Jira issue created and updated events (`ignoreSelf: true`; an assignment arrives as an updated event), tracks per-issue shocks separately from manual UI shocks (`issueShocksByLine` + `manualShocksByLine`), clears closed (`Done`) ticket shocks automatically, and enforces a 2-minute `(issueKey, shockSignature)` cooldown guard in `src/forge/storage.ts`.
 - **Rovo Agent, Actions, MCP & Skill Integration:**
   - `manifest.yml` declares `rovo:agent` (`linepulse-agent`), `rovo:mcp` (`linepulse-mcp`), `rovo:skill` (`skills/line-balancing/SKILL.md`), `jira:issuePanel` (`linepulse-issue-panel`), `jira:globalPage`, `jira:projectPage`, and `global:fullPage`.
   - Five shared Forge `action` handlers in `src/forge/agentActions.ts` power both Rovo Chat and external MCP clients.
-  - **Jira UI Assignee Dropdown Note:** Pure Forge app accounts (`accountType: "app"`) appear in Jira's `/rest/api/3/user/assignable/search` API, while Jira's standard UI Assignee dropdown filters out app-type accounts (`rovo:agentConnector` requires an external remote HTTP A2A endpoint, which would break zero-egress *Runs on Atlassian*). LinePulse preserves full *Runs on Atlassian* compliance via Jira issue event triggers (`avi:jira:assigned:issue` / created / updated), inline `jira:issuePanel`, Rovo Chat, and MCP.
+  - **Jira UI Assignee Dropdown Note:** Pure Forge app accounts (`accountType: "app"`) appear in Jira's `/rest/api/3/user/assignable/search` API, while Jira's standard UI Assignee dropdown filters out app-type accounts (`rovo:agentConnector` requires an external remote HTTP A2A endpoint, which would break zero-egress *Runs on Atlassian*). LinePulse preserves full *Runs on Atlassian* compliance via Jira issue event triggers (`avi:jira:created:issue` / `avi:jira:updated:issue`, which also fires on assignment), inline `jira:issuePanel`, Rovo Chat, and MCP.
 
 ### Repository Structure
 - `manifest.yml` — Forge modules, event triggers, Rovo agent/MCP/skill definitions, and minimal Jira permissions
@@ -146,7 +146,7 @@ flowchart LR
 - `skills/line-balancing/SKILL.md` — Domain skill specification for GSD apparel operations, `Couple O:P` job-sharing & balancing constraints
 - `static/hello-world/src/` — React Custom UI (`App.jsx`, `ULineLayout.jsx`, `FloorSheetDialog.jsx`, `FloorCallDialog.jsx`, `qrSvg.js`, `OperatorMatrixTab.jsx`, `CustomStyleDialog.jsx`, `DagFlowGraph.jsx`, `HandoverTab.jsx`, `IssuePanelView.jsx`, `GlossaryDialog.jsx`)
 - `benchmarks/` — the 428-scenario absence stress benchmark (`npm run benchmark`) and its [`RESULTS.md`](benchmarks/RESULTS.md)
-- `tests/` — **79 Vitest specs across 13 suites** verifying DAG simulation, the supervisor rule-of-thumb baseline, sub-unity `Couple O:P` rescue, shared-machine time-slicing, custom 8-column GSD parsing, native Jira ADF v1 tables/lozenges, Andon department SLA attribution (`Mechanic` & `Trim Stores / Needle Room`), zero-egress ISO QR encoding, shock parsing, and Rovo actions
+- `tests/` — **171 Vitest specs across 18 suites** verifying DAG simulation, the supervisor rule-of-thumb baseline, sub-unity `Couple O:P` rescue, shared-machine time-slicing, custom 8-column GSD parsing, native Jira ADF v1 tables/lozenges, Andon department SLA attribution (`Mechanic` & `Trim Stores / Needle Room`), zero-egress ISO QR encoding, shock parsing, and Rovo actions
 
 ---
 
@@ -162,7 +162,7 @@ LinePulse ships with **three anonymized real export intimate-apparel GSD (Genera
 # Build Custom UI static bundle
 npm --prefix static/hello-world run build
 
-# Run automated test suite (79 Vitest specs)
+# Run automated test suite (171 Vitest specs)
 npm test
 
 # Reproduce the 428-scenario stress benchmark (~30s)

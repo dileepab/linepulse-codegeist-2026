@@ -35,7 +35,7 @@ export default function HandoverTab({
 
         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
           {onOpenFloorSheet && (
-            <button type="button" className="lp-btn" onClick={onOpenFloorSheet}>
+            <button type="button" className="lp-btn" onClick={() => onOpenFloorSheet('after')}>
               Print / Export Floor Sheet
             </button>
           )}

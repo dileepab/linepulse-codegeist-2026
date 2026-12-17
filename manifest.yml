@@ -33,7 +33,6 @@ modules:
       events:
         - avi:jira:created:issue
         - avi:jira:updated:issue
-        - avi:jira:assigned:issue
       filter:
         ignoreSelf: true
       function: jira-issue-trigger
@@ -74,7 +73,7 @@ modules:
 
         Always present Raw -> Naive Swap -> Supervisor Rule of Thumb -> LinePulse Rebalance metrics (including Couple O:P shared-operator moves, pcs/h, wait %, efficiency %, FOB impact, PO risk) and preserve the tool's dataSource label.
       conversationStarters:
-        - "Will PO-2041 make Friday's vessel cutoff?"
+        - "Will PO-2041 make its vessel cutoff?"
         - "Simulate sn-op-08 absent and sn-M-FL-04 down on line-gsd-brief"
         - "Will PO-BRA-01 make the vessel cutoff on line-gsd-bra?"
         - "Generate the Shift Handover and operator bonus brief in LKR"

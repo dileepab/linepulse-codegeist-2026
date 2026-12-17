@@ -194,7 +194,7 @@ const FloorCallDialog = forwardRef(function FloorCallDialog(
               2. Affected Workstation / Sewing Machine ({activeLine?.name})
               <select
                 className="lp-select"
-                style={{ width: '100%', marginTop: '4px' }}
+                style={{ width: '100%', marginTop: '4px', boxSizing: 'border-box' }}
                 value={machineId}
                 onChange={(e) => {
                   const nextM = e.target.value;
@@ -229,7 +229,7 @@ const FloorCallDialog = forwardRef(function FloorCallDialog(
               </div>
               <input
                 className="lp-input"
-                style={{ width: '100%' }}
+                style={{ width: '100%', boxSizing: 'border-box' }}
                 value={supplyItem}
                 onChange={(e) => setSupplyItem(e.target.value)}
                 placeholder="Specify thread shade, needle size, folder code, or fault..."
@@ -242,7 +242,7 @@ const FloorCallDialog = forwardRef(function FloorCallDialog(
               2. Affected Sewing Operation
               <select
                 className="lp-select"
-                style={{ width: '100%', marginTop: '4px' }}
+                style={{ width: '100%', marginTop: '4px', boxSizing: 'border-box' }}
                 value={operationId}
                 onChange={(e) => setOperationId(e.target.value)}
               >
@@ -257,7 +257,7 @@ const FloorCallDialog = forwardRef(function FloorCallDialog(
               3. Rework Rate (%)
               <select
                 className="lp-select"
-                style={{ width: '100%', marginTop: '4px' }}
+                style={{ width: '100%', marginTop: '4px', boxSizing: 'border-box' }}
                 value={reworkPct}
                 onChange={(e) => setReworkPct(e.target.value)}
               >
@@ -273,7 +273,7 @@ const FloorCallDialog = forwardRef(function FloorCallDialog(
           Optional Floor Note (Shade lot, Needle gauge, Mechanic bay)
           <input
             className="lp-input"
-            style={{ width: '100%', marginTop: '4px' }}
+            style={{ width: '100%', marginTop: '4px', boxSizing: 'border-box' }}
             value={note}
             onChange={(e) => setNote(e.target.value)}
             placeholder="e.g. DBx1 #11 needle broken — fragments verified, awaiting Needle Room exchange"
@@ -292,8 +292,8 @@ const FloorCallDialog = forwardRef(function FloorCallDialog(
             lineHeight: 1.4,
           }}
         >
-          <strong>Off-Standard Fairness &amp; Instant Rebalance:</strong> Any delay beyond SLA is attributed in Jira to{' '}
-          <strong>{activeTypeCfg.title}</strong> so operator efficiency and team bonus are not penalized — while
+          <strong>Off-Standard Attribution &amp; Instant Rebalance:</strong> Any delay beyond SLA is attributed in Jira to{' '}
+          <strong>{activeTypeCfg.title}</strong> as off-standard delay — while
           LinePulse immediately computes a spare-machine / <strong>Couple O:P</strong> rebalance to keep pieces flowing.
         </div>
 

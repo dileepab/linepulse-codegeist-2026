@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import InfoTip from './InfoTip';
+import { splitMachineDowntime } from './formatUtils';
 
 export default function ULineLayout({
   activeLine,
@@ -52,9 +53,10 @@ export default function ULineLayout({
           ? supervisorPlan.line
           : plan.after.line;
 
-  const downSet = useMemo(
-    () => new Set(shocks.filter((s) => s.type === 'MACHINE_DOWN').map((s) => s.machineId)),
-    [shocks]
+  // Only full-shift breakdowns count as DOWN; short timed stoppages keep the seat active with a note.
+  const { fullDown: downSet, stopMin: stopMinByMachine } = useMemo(
+    () => splitMachineDowntime(shocks, activeLine.shiftMinutes || 480),
+    [shocks, activeLine.shiftMinutes]
   );
   const absentSet = useMemo(
     () => new Set(shocks.filter((s) => s.type === 'ABSENT').map((s) => s.operatorId)),
@@ -162,12 +164,16 @@ export default function ULineLayout({
       const mAssigns = assignsByMachine.get(m.id) || [];
       const mAbsentAssigns = mAssigns.length === 0 ? unstaffedByMachine.get(m.id) || [] : [];
       const isDown = downSet.has(m.id);
+      const stopMin = isDown ? 0 : stopMinByMachine.get(m.id) || 0;
       const ops = dedupeSortOps(mAssigns.length > 0 ? mAssigns : mAbsentAssigns);
+      // Only operators in the absent set are "Absent". A present operator left without a seat (the
+      // domain unassigns them when their machine is down all shift and no free same-type machine exists)
+      // is shown as unstaffed for lack of a machine.
       const absentNames = Array.from(
         new Set(
           mAbsentAssigns
             .map((a) => {
-              if (!a.operatorId) return null;
+              if (!a.operatorId || !absentSet.has(a.operatorId)) return null;
               const o = operatorById.get(a.operatorId);
               return o ? o.name : a.operatorId;
             })
@@ -175,6 +181,12 @@ export default function ULineLayout({
         )
       );
       const isUnstaffedAbsent = mAssigns.length === 0 && mAbsentAssigns.length > 0;
+      const unstaffedLabel =
+        absentNames.length > 0
+          ? `Absent: ${absentNames.join(', ')}`
+          : isDown
+            ? `Unstaffed: no free ${m.type}`
+            : 'Unstaffed (0 pcs/h)';
       const minSeq =
         ops.length > 0
           ? Math.min(...ops.map((o) => o.displaySeq))
@@ -290,8 +302,10 @@ export default function ULineLayout({
         code: m.machineCode || m.type,
         type: m.type,
         isDown,
+        stopMin,
         isUnstaffedAbsent,
         absentNames,
+        unstaffedLabel,
         minSeq,
         ops,
         operatorBadges,
@@ -339,7 +353,7 @@ export default function ULineLayout({
       machineSummary: Array.from(counts.values()),
       seatMap: byId,
     };
-  }, [activeLine, lineView, absentSet, downSet, bottleneckId, capObjMap, simData]);
+  }, [activeLine, lineView, absentSet, downSet, stopMinByMachine, bottleneckId, capObjMap, simData]);
 
   const inspectedSeat =
     (selectedMachineId && seatMap.get(selectedMachineId)) ||
@@ -374,12 +388,13 @@ export default function ULineLayout({
             {seat.ops.length > 1 ? `${o.displaySeq}. ${o.name}` : o.name}
           </div>
         ))}
-        {seat.isUnstaffedAbsent && (
-          <div className="lp-uline-absent-lbl">
-            {seat.absentNames.length > 0
-              ? `Absent: ${seat.absentNames.join(', ')}`
-              : 'Unstaffed (0 pcs/h)'}
+        {seat.stopMin > 0 && (
+          <div className="lp-uline-stop-lbl" title="Short timed stoppage — machine stays in use for the rest of the shift">
+            ⏸ {Math.round(seat.stopMin)}m stoppage
           </div>
+        )}
+        {seat.isUnstaffedAbsent && (
+          <div className="lp-uline-absent-lbl">{seat.unstaffedLabel}</div>
         )}
         {seat.operatorBadges.map((b, idx) => (
           <div key={`${b.operatorId}-${idx}`} className="lp-uline-worker">
@@ -529,9 +544,17 @@ export default function ULineLayout({
         <div className="lp-dag-inspector">
           <strong>Selected Workplace:</strong> {inspectedSeat.machineId} ({inspectedSeat.code}){' '}
           {inspectedSeat.isDown ? (
-            <span className="lp-badge lp-badge-red">MACHINE DOWN</span>
+            <>
+              <span className="lp-badge lp-badge-red">MACHINE DOWN</span>
+              {inspectedSeat.isUnstaffedAbsent && <span> · {inspectedSeat.unstaffedLabel}</span>}
+            </>
           ) : inspectedSeat.ops.length > 0 ? (
             <>
+              {inspectedSeat.stopMin > 0 && (
+                <span className="lp-badge lp-badge-amber" style={{ marginRight: '6px' }}>
+                  {Math.round(inspectedSeat.stopMin)}m STOPPAGE
+                </span>
+              )}
               · Operation(s):{' '}
               <strong>
                 {inspectedSeat.ops.map((o) => `SQ ${o.displaySeq} ${o.name} (SMV ${o.smvMin}m)`).join(' + ')}

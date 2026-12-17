@@ -79,7 +79,7 @@ const GlossaryDialog = React.forwardRef(function GlossaryDialog(_props, ref) {
               <dd className="lp-glossary-def">
                 Open <strong>Rovo Chat</strong> → select the <strong>LinePulse</strong> agent → ask
                 e.g. <code>&quot;Simulate bo-M-OL-06 down and Body-Op-01 absent on line-gsd-body&quot;</code>{' '}
-                or <code>&quot;Will PO-2041 make Friday&apos;s vessel cutoff?&quot;</code>.
+                or <code>&quot;Will PO-2041 make its vessel cutoff?&quot;</code>.
               </dd>
             </div>
             <div className="lp-glossary-item">

@@ -42,27 +42,134 @@ export function extractAdfText(node: unknown): string {
   return parts.join(' ').replace(/\s+/g, ' ').trim();
 }
 
+const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * Position of `token` in `text` as a whole id token, or -1. Letters, digits and "-" extend an id, so
+ * Line A's "M-OL-02" is not found inside Line B's "b-M-OL-02" (and vice versa), nor "line-a" inside "line-abc".
+ */
+function findIdToken(text: string, token: string): number {
+  return text.search(new RegExp(`(?<![a-z0-9-])${escapeRegExp(token)}(?![a-z0-9-])`, 'i'));
+}
+
+/** An operator's id, display name and its parts ("B-Janani (Op-09)" → "B-Janani", "Op-09"), as text may name them. */
+function operatorTokens(op: ProductionLine['operators'][number]): string[] {
+  return [op.id, ...(op.name ? [op.name, ...op.name.split(/[()·,/]+/).map((t) => t.trim())] : [])].filter(
+    (t) => t.length >= 3
+  );
+}
+
+/**
+ * Longest of the line's machine ids / operator ids / operator names found as a whole token in `text`
+ * and its position ({ len: 0, idx: -1 } if none), so Line B's "B-Janani (Op-09)" outweighs the
+ * Line A id "op-09" that its "(Op-09)" part also matches.
+ */
+function longestLineAsset(text: string, line: ProductionLine): { len: number; idx: number } {
+  let best = { len: 0, idx: -1 };
+  for (const tok of [...line.machines.map((m) => m.id), ...line.operators.flatMap(operatorTokens)]) {
+    const idx = findIdToken(text, tok);
+    if (idx >= 0 && (tok.length > best.len || (tok.length === best.len && idx < best.idx))) {
+      best = { len: tok.length, idx };
+    }
+  }
+  return best;
+}
+
+/** Line whose `find` position is earliest (>= 0) in the text, or null. */
+function earliestLine(lines: ProductionLine[], find: (l: ProductionLine) => number): ProductionLine | null {
+  let best: ProductionLine | null = null;
+  let bestIdx = -1;
+  for (const l of lines) {
+    const idx = find(l);
+    if (idx >= 0 && (bestIdx < 0 || idx < bestIdx)) {
+      best = l;
+      bestIdx = idx;
+    }
+  }
+  return best;
+}
+
+/**
+ * Picks the line an issue is about, most specific evidence first:
+ * 1. an exact line id token ("(line-gsd-bra)", "line-b ·");
+ * 2. a word-bounded short tag ("Line B"; "Inline AQL" is not "Line A");
+ * 3. the longest matching style code / line name / style name / line title, so Line B's full name
+ *    "Line B — Crew-neck Tee" beats Line A's shorter "Crew-neck Tee";
+ * 4. if that leaves a tie (Lines A/B/C share a style) or no match: the longest whole machine id /
+ *    operator id / operator name ("b-M-OL-02", "B-Janani (Op-09)"); if that ties too (a bare "Op-09"
+ *    is on Lines A/B/C): the active line, then the earliest match; if nothing matches: the active line,
+ *    then the first candidate (as before).
+ */
+function detectTargetLine(lower: string, lines: ProductionLine[], defaultLineId: string): ProductionLine {
+  const byLineId = earliestLine(lines, (l) => findIdToken(lower, l.id.toLowerCase()));
+  if (byLineId) return byLineId;
+
+  const byShortTag = earliestLine(lines, (l) =>
+    lower.search(new RegExp(`\\b${escapeRegExp(l.id.replace(/-/g, ' ').toLowerCase())}\\b`))
+  );
+  if (byShortTag) return byShortTag;
+
+  let candidates = lines;
+  let bestLen = 0;
+  for (const l of lines) {
+    const styleCode = l.style.styleId.replace(/^gsd-(?:custom-)?/i, '').toLowerCase();
+    const lineNameLower = l.name.toLowerCase();
+    const styleNameLower = l.style.name.toLowerCase();
+    const strippedLineTitle = lineNameLower
+      .split('—')
+      .slice(1)
+      .join('—')
+      .replace(/\(.*\)$/, '')
+      .trim();
+    const matchLen = Math.max(
+      0,
+      ...[
+        styleCode.length >= 5 ? styleCode : '',
+        lineNameLower.length >= 4 ? lineNameLower : '',
+        styleNameLower.length >= 4 ? styleNameLower : '',
+        strippedLineTitle.length >= 4 ? strippedLineTitle : '',
+      ]
+        .filter((name) => name && lower.includes(name))
+        .map((name) => name.length)
+    );
+    if (matchLen > bestLen) {
+      bestLen = matchLen;
+      candidates = [l];
+    } else if (matchLen > 0 && matchLen === bestLen) {
+      candidates = [...candidates, l];
+    }
+  }
+  if (candidates.length === 1) return candidates[0]!;
+
+  const assets = candidates.map((l) => ({ l, ...longestLineAsset(lower, l) }));
+  const assetLen = Math.max(0, ...assets.map((a) => a.len));
+  if (assetLen > 0) {
+    const top = assets.filter((a) => a.len === assetLen);
+    return (top.find((a) => a.l.id === defaultLineId) ?? top.reduce((a, b) => (b.idx < a.idx ? b : a))).l;
+  }
+  return candidates.find((l) => l.id === defaultLineId) ?? candidates[0]!;
+}
+
 function normalizeMachineAlias(text: string, line: ProductionLine): string[] {
   const found = new Set<string>();
-  const upper = text.toUpperCase();
 
   for (const m of line.machines) {
-    if (upper.includes(m.id.toUpperCase())) {
+    if (findIdToken(text, m.id) >= 0) {
       found.add(m.id);
     }
   }
 
   // Friendly aliases like "Overlock #2", "Overlock 2", "SNLS #1", "Flatlock #3" (supports presets + custom lines)
   const aliasRules: Array<[RegExp, string, ProductionLine['machines'][number]['type']]> = [
-    [/OVERLOCK\s*#?\s*0?(\d+)/gi, 'M-OL-', 'OVERLOCK'],
-    [/FLATLOCK\s*#?\s*0?(\d+)/gi, 'M-FL-', 'FLATLOCK'],
-    [/ZIGZAG\s*#?\s*0?(\d+)/gi, 'M-ZZ-', 'ZIGZAG'],
-    [/ZZAG\s*#?\s*0?(\d+)/gi, 'M-ZZ-', 'ZIGZAG'],
-    [/SNLS\s*#?\s*0?(\d+)/gi, 'M-SN-', 'SNLS'],
-    [/DNLS\s*#?\s*0?(\d+)/gi, 'M-DN-', 'DNLS'],
-    [/BARTACK\s*#?\s*0?(\d+)/gi, 'M-BT-', 'BARTACK'],
-    [/BTMC\s*#?\s*0?(\d+)/gi, 'M-BT-', 'BARTACK'],
-    [/QC\s*#?\s*0?(\d+)/gi, 'M-QC-', 'QC'],
+    [/\bOVERLOCK\s*#?\s*0?(\d+)/gi, 'M-OL-', 'OVERLOCK'],
+    [/\bFLATLOCK\s*#?\s*0?(\d+)/gi, 'M-FL-', 'FLATLOCK'],
+    [/\bZIGZAG\s*#?\s*0?(\d+)/gi, 'M-ZZ-', 'ZIGZAG'],
+    [/\bZZAG\s*#?\s*0?(\d+)/gi, 'M-ZZ-', 'ZIGZAG'],
+    [/\bSNLS\s*#?\s*0?(\d+)/gi, 'M-SN-', 'SNLS'],
+    [/\bDNLS\s*#?\s*0?(\d+)/gi, 'M-DN-', 'DNLS'],
+    [/\bBARTACK\s*#?\s*0?(\d+)/gi, 'M-BT-', 'BARTACK'],
+    [/\bBTMC\s*#?\s*0?(\d+)/gi, 'M-BT-', 'BARTACK'],
+    [/\bQC\s*#?\s*0?(\d+)/gi, 'M-QC-', 'QC'],
   ];
 
   const rawLineKey = line.id.replace(/^line-/, '').replace(/^gsd-/, '');
@@ -108,32 +215,7 @@ export function parseJiraIssueToShocks(
   const lower = fullText.toLowerCase();
   const labelsLower = (params.labels ?? []).map((l) => l.toLowerCase());
 
-  // Determine target line
-  let targetLine = lines.find((l) => l.id === defaultLineId) ?? lines[0]!;
-  for (const l of lines) {
-    const lineTag = l.id.toLowerCase();
-    const shortTag = l.id.replace(/-/g, ' ').toLowerCase();
-    const styleCode = l.style.styleId.replace(/^gsd-(?:custom-)?/i, '').toLowerCase();
-    const lineNameLower = l.name.toLowerCase();
-    const styleNameLower = l.style.name.toLowerCase();
-    const strippedLineTitle = lineNameLower
-      .split('—')
-      .slice(1)
-      .join('—')
-      .replace(/\(.*\)$/, '')
-      .trim();
-    if (
-      lower.includes(lineTag) ||
-      lower.includes(shortTag) ||
-      (styleCode.length >= 5 && lower.includes(styleCode)) ||
-      (lineNameLower.length >= 4 && lower.includes(lineNameLower)) ||
-      (styleNameLower.length >= 4 && lower.includes(styleNameLower)) ||
-      (strippedLineTitle.length >= 4 && lower.includes(strippedLineTitle))
-    ) {
-      targetLine = l;
-      break;
-    }
-  }
+  const targetLine = detectTargetLine(lower, lines, defaultLineId);
 
   const shocks: ShockEvent[] = [];
   const deptMap = new Map<DisruptionDepartmentCode, DepartmentAttribution>();
@@ -161,8 +243,15 @@ export function parseJiraIssueToShocks(
     labelsLower.includes('linepulse-breakdown') ||
     labelsLower.includes('dept-mechanic');
 
-  const durMatch = fullText.match(/(\d+)\s*(?:min|mins|minute|minutes)\b/i);
-  const fromMatch = fullText.match(/from\s+(\d+)\s*(?:min|m)\b/i);
+  // The "(15 min response SLA)" template written by Andon dispatch is a response target, not a downtime
+  // duration, and "from N min" is a start offset: strip both before reading "N min" as the duration,
+  // so an Andon breakdown/supply call holds the station until its Jira issue is Done.
+  const fromRe = /from\s+(\d+)\s*(?:min|mins|minute|minutes|m)\b/i;
+  const durationText = fullText
+    .replace(/\(\s*\d+\s*(?:min|mins|minute|minutes)\s+response\s+sla\s*\)/gi, ' ')
+    .replace(new RegExp(fromRe.source, 'gi'), ' ');
+  const durMatch = durationText.match(/(\d+)\s*(?:min|mins|minute|minutes)\b/i);
+  const fromMatch = fullText.match(fromRe);
   const durationMin = durMatch ? Number(durMatch[1]) : undefined;
   const fromMinute = fromMatch ? Number(fromMatch[1]) : undefined;
 
@@ -182,7 +271,7 @@ export function parseJiraIssueToShocks(
       slaMinutes: 15,
       jiraLabel: 'dept-mechanic',
       offStandardPolicy:
-        'Off-standard mechanical downtime attributed to Mechanic SLA (operator efficiency & fair bonus protected).',
+        'Off-standard mechanical downtime attributed to the Mechanic department (beyond its response SLA).',
     });
   }
 
@@ -231,7 +320,7 @@ export function parseJiraIssueToShocks(
       slaMinutes: 10,
       jiraLabel: 'dept-stores',
       offStandardPolicy:
-        'Off-standard material/needle wait attributed to Trim Stores & Needle Room SLA (operator efficiency & fair bonus protected).',
+        'Off-standard material/needle wait attributed to Trim Stores & Needle Room (beyond its response SLA).',
     });
   }
 
@@ -243,14 +332,11 @@ export function parseJiraIssueToShocks(
 
   if (mentionsAbsent) {
     const matchedOps = new Set<string>();
-    const escapeRx = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     for (const op of targetLine.operators) {
-      const candidateTokens = [
-        op.id,
-        ...(op.name ? [op.name, ...op.name.split(/[()·,/]+/).map((t) => t.trim())] : []),
-      ].filter((t) => t.length >= 3);
+      const candidateTokens = operatorTokens(op);
 
-      const hit = candidateTokens.some((tok) => new RegExp(`\\b${escapeRx(tok)}\\b`, 'i').test(fullText));
+      // Token-bounded: Line A's "op-09" / "Kavindi" never match inside Line B's "b-op-09" / "B-Kavindi".
+      const hit = candidateTokens.some((tok) => findIdToken(fullText, tok) >= 0);
       if (hit && !matchedOps.has(op.id)) {
         matchedOps.add(op.id);
         shocks.push({ type: 'ABSENT', operatorId: op.id });

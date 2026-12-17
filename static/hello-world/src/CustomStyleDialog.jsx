@@ -31,17 +31,49 @@ const SAMPLE_PASTE_TEXT = SAMPLE_POLO_OPS.map(
   (op, idx) => `${idx + 1}\t${op.name}\t${op.machineCode}\t${op.smvMin}\t${op.attachment || ''}`
 ).join('\n');
 
+/** Client copy of `src/domain/customStyle.ts` parseSmvCell: accepts "0,24" as 0.24; NaN unless > 0. */
+function parseSmvCell(raw) {
+  const clean = String(raw || '').trim();
+  const smv = Number(/^\d*,\d+$/.test(clean) ? clean.replace(',', '.') : clean);
+  return clean && Number.isFinite(smv) && smv > 0 ? smv : NaN;
+}
+
+/** Splits without trimming the line first, so a blank leading SQ cell keeps its column. */
+function splitPasteRow(line) {
+  const delim = line.includes('\t') ? '\t' : line.includes('|') ? '|' : ',';
+  return line.split(delim).map((c) => c.trim().replace(/^["']|["']$/g, ''));
+}
+
+/** Column-title and TOTAL / SUB TOTAL / GRAND TOTAL rows: ignored, not reported as skipped. */
+function isHeaderOrTotalRow(cols) {
+  const first = cols.find((c) => c.length > 0) || '';
+  if (/^(sq|(sub|grand)?[\s.-]*totals?)(?![a-z])/i.test(first)) return true;
+  return cols.some((c) => /^smv(?![a-z])/i.test(c)) && !cols.some((c) => Number.isFinite(parseSmvCell(c)));
+}
+
+const isDataLine = (line) => {
+  const t = line.trim();
+  return t.length > 0 && !t.startsWith('#');
+};
+
+/** Client copy of `parseGsdPasteRows` in `src/domain/customStyle.ts`; keep the two in step. */
 function parseRowsClientSide(rawText) {
-  const lines = (rawText || '')
-    .split(/\r?\n/)
-    .map((l) => l.trim())
-    .filter((l) => l && !l.startsWith('#'));
+  const lines = (rawText || '').split(/\r?\n/);
+  const isFullGsdSheet = lines.some((line) => {
+    if (!isDataLine(line)) return false;
+    const cols = splitPasteRow(line);
+    return cols.length >= 8 && cols.slice(6).some((c) => c.length > 0);
+  });
   const parsed = [];
-  for (const line of lines) {
-    const delim = line.includes('\t') ? '\t' : line.includes('|') ? '|' : ',';
-    const cols = line.split(delim).map((c) => c.trim().replace(/^["']|["']$/g, ''));
-    if (cols.length < 3) continue;
-    if (/^(sq|total)/i.test(cols[0] || '')) continue;
+  const skippedLines = [];
+  lines.forEach((line, lineIdx) => {
+    if (!isDataLine(line)) return;
+    const cols = splitPasteRow(line);
+    if (isHeaderOrTotalRow(cols)) return;
+    if (cols.length < 3) {
+      skippedLines.push(lineIdx + 1);
+      return;
+    }
 
     let desNo = '';
     let name = '';
@@ -52,7 +84,8 @@ function parseRowsClientSide(rawText) {
     let stitchNote = '';
     let smvRaw = '';
 
-    if (cols.length >= 8 && Number.isFinite(Number(cols[7])) && Number(cols[7]) > 0) {
+    // Full GSD sheet: a 5–7 cell row (trailing blanks dropped) reads its missing cells as blank.
+    if (isFullGsdSheet && cols.length >= 5) {
       desNo = cols[1] || '';
       name = cols[2] || '';
       spcm = cols[3] || '';
@@ -60,11 +93,11 @@ function parseRowsClientSide(rawText) {
       bight = cols[5] || '';
       attachment = cols[6] || '';
       smvRaw = cols[7] || '';
-      const lastCol = cols[cols.length - 1] || '';
-      if (cols.length >= 9 && lastCol && !Number.isFinite(Number(lastCol))) {
+      const lastCol = [...cols.slice(8)].reverse().find((c) => c.length > 0) || '';
+      if (lastCol && !Number.isFinite(Number(lastCol))) {
         stitchNote = lastCol;
       }
-    } else if (cols.length >= 4 && (/^\d+$/.test(cols[0]) || (Number(cols[3]) > 0 && Number.isFinite(Number(cols[3]))))) {
+    } else if (cols.length >= 4 && (/^\d+$/.test(cols[0]) || Number.isFinite(parseSmvCell(cols[3])))) {
       name = cols[1] || '';
       machineCode = cols[2] || 'SNLS';
       smvRaw = cols[3] || '';
@@ -76,8 +109,11 @@ function parseRowsClientSide(rawText) {
       smvRaw = cols[2] || '';
       attachment = cols[3] || '';
     }
-    const smvMin = Number(smvRaw);
-    if (!name || !Number.isFinite(smvMin) || smvMin <= 0) continue;
+    const smvMin = parseSmvCell(smvRaw);
+    if (!name || !Number.isFinite(smvMin)) {
+      skippedLines.push(lineIdx + 1);
+      return;
+    }
     parsed.push({
       desNo,
       name,
@@ -88,9 +124,21 @@ function parseRowsClientSide(rawText) {
       stitchNote,
       smvMin,
     });
-  }
-  return parsed;
+  });
+  return { operations: parsed, skippedLines };
 }
+
+function describeSkippedLines(skippedLines) {
+  const shown = skippedLines.slice(0, 12).join(', ');
+  const more = skippedLines.length > 12 ? ` (+${skippedLines.length - 12} more)` : '';
+  return `skipped ${skippedLines.length} row${skippedLines.length === 1 ? '' : 's'}: line ${shown}${more}`;
+}
+
+/** Codes outside MACHINE_CODES (BT, TABLE, 4NOL…) get their own option so the select shows what is stored. */
+const machineOptionsFor = (code) => (code && !MACHINE_CODES.includes(code) ? [...MACHINE_CODES, code] : MACHINE_CODES);
+
+/** Enter in a text/number input must not submit the form; only the Create button submits. */
+const isPlainEnter = (e) => e.key === 'Enter' && !(e.nativeEvent && e.nativeEvent.isComposing);
 
 /**
  * Native `<dialog closedby="any">` allowing industrial engineers & judges to create or
@@ -114,6 +162,7 @@ const CustomStyleDialog = React.forwardRef(function CustomStyleDialog(
   const [newSpareCode, setNewSpareCode] = useState('OL2N');
   const [newSpareCount, setNewSpareCount] = useState('1');
   const [localError, setLocalError] = useState('');
+  const [pasteNotice, setPasteNotice] = useState({ text: '', warn: false });
 
   const { totalSmv, pitchMin, target100, minMo, validMo } = useMemo(() => {
     const sum = ops.reduce((acc, op) => acc + (Number(op.smvMin) > 0 ? Number(op.smvMin) : 0), 0);
@@ -141,18 +190,29 @@ const CustomStyleDialog = React.forwardRef(function CustomStyleDialog(
       { machineCode: 'SNLS', count: 1 },
     ]);
     setLocalError('');
+    setPasteNotice({ text: '', warn: false });
   };
 
   const handleParsePaste = () => {
-    const parsed = parseRowsClientSide(pasteText);
+    const { operations: parsed, skippedLines } = parseRowsClientSide(pasteText);
     if (parsed.length < 2) {
+      setPasteNotice({ text: '', warn: false });
       setLocalError(
-        'Paste at least 2 valid rows formatted as "SQ, Operation, M/C, SMV" or "Operation, M/C, SMV" (Excel TSV or CSV).'
+        'Paste at least 2 valid rows formatted as "SQ, Operation, M/C, SMV" or "Operation, M/C, SMV" (Excel TSV or CSV).' +
+          (skippedLines.length > 0 ? ` Parsed ${parsed.length} · ${describeSkippedLines(skippedLines)}.` : '')
       );
       return;
     }
     setOps(parsed);
-    setPasteOpen(false);
+    const skipped = skippedLines.length > 0;
+    setPasteNotice({
+      text:
+        `Parsed ${parsed.length} operations` +
+        (skipped ? ` · ${describeSkippedLines(skippedLines)} (blank, zero or non-numeric SMV, or too few columns)` : ''),
+      warn: skipped,
+    });
+    // Keep the paste box open when rows were skipped so they can be fixed and parsed again.
+    setPasteOpen(skipped);
     setLocalError('');
   };
 
@@ -214,9 +274,14 @@ const CustomStyleDialog = React.forwardRef(function CustomStyleDialog(
       ...(op.stitchNote ? { stitchNote: String(op.stitchNote).trim() } : {}),
       smvMin: Number(op.smvMin),
     }));
-    const badOp = cleanOps.find((o) => !o.name || !Number.isFinite(o.smvMin) || o.smvMin <= 0);
+    const badOp = cleanOps.find((o) => !o.name || !Number.isFinite(o.smvMin) || o.smvMin <= 0 || o.smvMin > 60);
     if (badOp) {
-      setLocalError(`Every operation needs a name and SMV > 0 (check SQ ${badOp.seqNo}).`);
+      setLocalError(`Every operation needs a name and an SMV above 0 and up to 60 min (check SQ ${badOp.seqNo}).`);
+      return;
+    }
+    const poQtyText = String(poQuantity).trim();
+    if (poQtyText && !(Number(poQtyText) >= 50)) {
+      setLocalError('PO Qty must be at least 50 pcs (leave it blank for 1500).');
       return;
     }
 
@@ -230,6 +295,7 @@ const CustomStyleDialog = React.forwardRef(function CustomStyleDialog(
       poCutoffDate: defaultCutoffDate,
     });
     if (res && res.ok) {
+      setPasteNotice({ text: '', warn: false });
       ref?.current?.close?.();
     } else if (res && res.error) {
       setLocalError(res.error);
@@ -268,8 +334,27 @@ const CustomStyleDialog = React.forwardRef(function CustomStyleDialog(
         </button>
       </form>
 
-      <form className="lp-glossary-body" onSubmit={handleSubmit}>
+      {/* noValidate: handleSubmit checks every field itself, so browser bubbles (e.g. step mismatch on 3-decimal SMVs) never block Create. */}
+      <form
+        className="lp-glossary-body"
+        noValidate
+        onSubmit={handleSubmit}
+        onKeyDown={(e) => {
+          if (isPlainEnter(e) && e.target.tagName === 'INPUT') {
+            e.preventDefault();
+          }
+        }}
+      >
         {localError && <div className="lp-error">{localError}</div>}
+        {pasteNotice.text && (
+          <div
+            className="lp-banner"
+            role="status"
+            style={pasteNotice.warn ? { background: 'var(--amber-bg)', color: '#974f0c', borderColor: '#ffe380' } : undefined}
+          >
+            {pasteNotice.text}
+          </div>
+        )}
 
         <div className="lp-custom-grid">
           <label className="lp-field">
@@ -384,10 +469,10 @@ const CustomStyleDialog = React.forwardRef(function CustomStyleDialog(
                 <td>
                   <select
                     className="lp-select"
-                    value={MACHINE_CODES.includes(op.machineCode) ? op.machineCode : 'SNLS'}
+                    value={op.machineCode || 'SNLS'}
                     onChange={(e) => updateOp(idx, 'machineCode', e.target.value)}
                   >
-                    {MACHINE_CODES.map((code) => (
+                    {machineOptionsFor(op.machineCode).map((code) => (
                       <option key={code} value={code}>
                         {code}
                       </option>
@@ -398,8 +483,8 @@ const CustomStyleDialog = React.forwardRef(function CustomStyleDialog(
                   <input
                     className="lp-input lp-input-sm"
                     type="number"
-                    step="0.01"
-                    min="0.02"
+                    step="any"
+                    min="0.001"
                     max="60"
                     value={op.smvMin}
                     onChange={(e) => updateOp(idx, 'smvMin', e.target.value)}
@@ -459,6 +544,12 @@ const CustomStyleDialog = React.forwardRef(function CustomStyleDialog(
               max={5}
               value={newSpareCount}
               onChange={(e) => setNewSpareCount(e.target.value)}
+              onKeyDown={(e) => {
+                if (isPlainEnter(e)) {
+                  e.preventDefault();
+                  addSpareItem();
+                }
+              }}
               aria-label="Spare machine count"
             />
             <button type="button" className="lp-btn" onClick={addSpareItem}>

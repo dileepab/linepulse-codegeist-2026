@@ -4,7 +4,7 @@ import CustomStyleDialog from './CustomStyleDialog';
 import DagFlowGraph from './DagFlowGraph';
 import FloorCallDialog from './FloorCallDialog';
 import FloorSheetDialog from './FloorSheetDialog';
-import { CURRENCY_OPTIONS, formatMoney, riskBadgeClass } from './formatUtils';
+import { CURRENCY_OPTIONS, formatMoney, riskBadgeClass, splitMachineDowntime } from './formatUtils';
 import GlossaryDialog from './GlossaryDialog';
 import HandoverTab from './HandoverTab';
 import InfoTip from './InfoTip';
@@ -20,6 +20,12 @@ const FEATURED_PRESETS = [
   { id: 'line-a', shortLabel: 'Line A · Crew-neck Tee (Demo)' },
 ];
 
+// Same window the server enforces for the vessel cutoff (today - 30 days .. today + 366 days, UTC).
+const cutoffInputBounds = (() => {
+  const shift = (days) => new Date(Date.now() + days * 86400000).toISOString().slice(0, 10);
+  return { min: shift(-30), max: shift(366) };
+})();
+
 function App() {
   const [data, setData] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -34,11 +40,20 @@ function App() {
   const [poCutoffDraft, setPoCutoffDraft] = useState('');
   const [spareCode, setSpareCode] = useState('OL2N');
   const [siteUrl, setSiteUrl] = useState('');
-  const [floorSheetMode, setFloorSheetMode] = useState('after');
+  const [floorSheetRequest, setFloorSheetRequest] = useState({ mode: 'after', seq: 0 });
+  const [resetArmed, setResetArmed] = useState(false);
   const glossaryRef = useRef(null);
   const customStyleRef = useRef(null);
   const floorSheetRef = useRef(null);
   const floorCallRef = useRef(null);
+  const resetTimerRef = useRef(null);
+
+  useEffect(
+    () => () => {
+      if (resetTimerRef.current) clearTimeout(resetTimerRef.current);
+    },
+    []
+  );
 
   const openModalDialog = (dialogRef) => {
     const dlg = dialogRef.current;
@@ -52,7 +67,8 @@ function App() {
   };
 
   const openFloorSheet = (mode = 'after') => {
-    setFloorSheetMode(mode);
+    // A new seq on every open makes the dialog switch to the requested mode even when it was left on another one.
+    setFloorSheetRequest((prev) => ({ mode, seq: prev.seq + 1 }));
     openModalDialog(floorSheetRef);
   };
 
@@ -86,8 +102,7 @@ function App() {
       if (res && res.actionNotice) {
         setActionNotice(res.actionNotice);
       }
-      setData(res);
-      syncDraftsFromPayload(res);
+      applyPayload(res, false);
       return { ok: true };
     } catch (err) {
       const msg = err && err.message ? err.message : String(err);
@@ -108,23 +123,34 @@ function App() {
     setPoCutoffDraft(payload.po.cutoffDate);
   };
 
-  const callAction = async (fnName, payload, refreshIssuePanel = false) => {
+  // Step 1 drafts (SMV overrides, Order Qty, Cutoff) survive chip toggles, spares, currency and Jira
+  // actions until the user presses Run Custom Simulation. They resync only when the active line
+  // changes or when the action itself sets them (syncDrafts: run custom simulation, select line, reset, seed).
+  const applyPayload = (res, syncDrafts) => {
+    const lineChanged = !data?.activeLine || data.activeLine.id !== res?.activeLine?.id;
+    setData(res);
+    if (syncDrafts || lineChanged) {
+      syncDraftsFromPayload(res);
+    }
+  };
+
+  const callAction = async (fnName, payload, refreshIssuePanel = false, syncDrafts = false) => {
     setBusy(true);
     setError('');
     setActionNotice('');
     try {
       let res = await invoke(fnName, payload);
-      if (res && res.actionNotice) {
-        setActionNotice(res.actionNotice);
+      const serverNotice = res && res.actionNotice ? res.actionNotice : '';
+      if (serverNotice) {
+        setActionNotice(serverNotice);
       }
       if ((isIssuePanel || refreshIssuePanel) && panelIssueKey && fnName !== 'getIssuePanelContext') {
         res = await invoke('getIssuePanelContext', { issueKey: panelIssueKey });
-        if (fnName === 'applyRebalance') {
+        if (fnName === 'applyRebalance' && !serverNotice) {
           setActionNotice(`Rebalance applied & commented on linked PO / ${panelIssueKey}.`);
         }
       }
-      setData(res);
-      syncDraftsFromPayload(res);
+      applyPayload(res, syncDrafts);
     } catch (err) {
       setError(err && err.message ? err.message : String(err));
     } finally {
@@ -241,8 +267,31 @@ function App() {
     plan.naiveFix &&
     (plan.naiveFix.moves.length > 0 || Math.abs(plan.after.sim.outputPerHour - baseline.sim.outputPerHour) > 0.05);
 
+  // Two-step Reset (no window.confirm in the Forge iframe): the first click arms it for 5 s.
+  const handleResetClick = () => {
+    if (resetTimerRef.current) {
+      clearTimeout(resetTimerRef.current);
+      resetTimerRef.current = null;
+    }
+    if (!resetArmed) {
+      setResetArmed(true);
+      resetTimerRef.current = setTimeout(() => {
+        resetTimerRef.current = null;
+        setResetArmed(false);
+      }, 5000);
+      return;
+    }
+    setResetArmed(false);
+    callAction('resetDemoScenario', undefined, false, true);
+  };
+
   const absentSet = new Set(shocks.filter((s) => s.type === 'ABSENT').map((s) => s.operatorId));
+  // Any MACHINE_DOWN shock (full or timed) is removed by a chip click; only full-shift downs light the chip red.
   const downSet = new Set(shocks.filter((s) => s.type === 'MACHINE_DOWN').map((s) => s.machineId));
+  const { fullDown: fullDownSet, stopMin: stopMinByMachine } = splitMachineDowntime(
+    shocks,
+    activeLine.shiftMinutes || 480
+  );
 
   const toggleAbsent = (operatorId) => {
     const next = absentSet.has(operatorId)
@@ -283,7 +332,7 @@ function App() {
         quantity: Number.isFinite(qty) && qty > 0 ? Math.round(qty) : po.quantity,
         cutoffDate: poCutoffDraft || po.cutoffDate,
       },
-    });
+    }, false, true);
   };
 
   const stationByOp = {};
@@ -328,7 +377,7 @@ function App() {
             className="lp-select"
             value={activeLineId}
             disabled={busy}
-            onChange={(e) => callAction('selectLine', { lineId: e.target.value })}
+            onChange={(e) => callAction('selectLine', { lineId: e.target.value }, false, true)}
           >
             {lines.map((l) => (
               <option key={l.id} value={l.id}>
@@ -369,7 +418,7 @@ function App() {
             className="lp-btn lp-btn-primary"
             disabled={busy || !selectedProjectKey}
             onClick={() =>
-              callAction('seedDemoScenario', { projectKey: selectedProjectKey, lineId: activeLineId })
+              callAction('seedDemoScenario', { projectKey: selectedProjectKey, lineId: activeLineId }, false, true)
             }
           >
             Seed Jira Demo
@@ -384,11 +433,12 @@ function App() {
           </button>
 
           <button
-            className="lp-btn"
+            className={`lp-btn ${resetArmed ? 'lp-btn-danger' : ''}`}
             disabled={busy}
-            onClick={() => callAction('resetDemoScenario')}
+            onClick={handleResetClick}
+            title="Resets the demo state and deletes the seeded LinePulse Jira issues (needs a second click)"
           >
-            Reset
+            {resetArmed ? 'Click again to reset' : 'Reset'}
           </button>
           <button
             type="button"
@@ -430,7 +480,7 @@ function App() {
             type="button"
             disabled={busy}
             className={`lp-preset-pill ${activeLineId === fp.id ? 'active' : ''}`}
-            onClick={() => callAction('selectLine', { lineId: fp.id })}
+            onClick={() => callAction('selectLine', { lineId: fp.id }, false, true)}
           >
             {fp.shortLabel}
           </button>
@@ -443,7 +493,7 @@ function App() {
               type="button"
               disabled={busy}
               className={`lp-preset-pill ${activeLineId === cl.id ? 'active' : ''}`}
-              onClick={() => callAction('selectLine', { lineId: cl.id })}
+              onClick={() => callAction('selectLine', { lineId: cl.id }, false, true)}
             >
               {cl.name}
             </button>
@@ -481,7 +531,14 @@ function App() {
 
       {error && <div className="lp-error">{error}</div>}
       {actionNotice && (
-        <div className="lp-banner" style={{ background: '#e3fcef', color: '#006644', borderColor: '#abf5d1' }}>
+        <div
+          className="lp-banner"
+          style={
+            actionNotice.includes('Warning:')
+              ? { background: '#fffae6', color: '#974f0c', borderColor: '#ffe380' }
+              : { background: '#e3fcef', color: '#006644', borderColor: '#abf5d1' }
+          }
+        >
           <span>{actionNotice}</span>
         </div>
       )}
@@ -531,7 +588,7 @@ function App() {
         <HandoverTab
           data={data}
           busy={busy}
-          onOpenFloorSheet={() => openModalDialog(floorSheetRef)}
+          onOpenFloorSheet={() => openFloorSheet('after')}
           onPostHandover={(issueKey) =>
             callAction('postHandoverToJira', { issueKey, lineId: activeLineId, currency })
           }
@@ -591,10 +648,11 @@ function App() {
               <div className="lp-kpi-sub">
                 Shift Total: {baseline.sim.totalOutput} → {plan.after.sim.totalOutput} pcs{' '}
                 {(() => {
+                  // Name only the tiers the headline shows (Supervisor needs both flags, as above).
                   const parts = [];
-                  const supText = formatGainVsSupervisor();
+                  const supText = showNaiveTier && showSupervisorTier ? formatGainVsSupervisor() : '';
                   if (supText) parts.push(supText);
-                  if (plan.outputGainVsNaivePct !== null && plan.outputGainVsNaivePct > 0.5) {
+                  if (showNaiveTier && plan.outputGainVsNaivePct !== null && plan.outputGainVsNaivePct > 0.5) {
                     parts.push(`+${plan.outputGainVsNaivePct.toFixed(0)}% vs naive swap`);
                   }
                   return parts.length > 0 ? `(${parts.join(' · ')})` : `(+${economicsDiff.extraPieces} pcs)`;
@@ -612,7 +670,7 @@ function App() {
               </div>
               <div className="lp-kpi-sub">
                 {effectiveNaive && Math.abs(effectiveNaive.sim.operatorWaitPct - baseline.sim.operatorWaitPct) > 0.1
-                  ? `${showSupervisorTier ? `Supervisor rule: ${effectiveSupervisor.sim.operatorWaitPct.toFixed(1)}%` : `Naive swap: ${effectiveNaive.sim.operatorWaitPct.toFixed(1)}%`} · Eff: ${baseline.sim.lineEfficiencyPct.toFixed(1)}% → ${plan.after.sim.lineEfficiencyPct.toFixed(1)}%`
+                  ? `${showNaiveTier && showSupervisorTier ? `Supervisor rule: ${effectiveSupervisor.sim.operatorWaitPct.toFixed(1)}%` : `Naive swap: ${effectiveNaive.sim.operatorWaitPct.toFixed(1)}%`} · Eff: ${baseline.sim.lineEfficiencyPct.toFixed(1)}% → ${plan.after.sim.lineEfficiencyPct.toFixed(1)}%`
                   : `Line Efficiency: ${baseline.sim.lineEfficiencyPct.toFixed(1)}% → ${plan.after.sim.lineEfficiencyPct.toFixed(1)}%`}
               </div>
             </div>
@@ -638,7 +696,12 @@ function App() {
               </div>
               <div className="lp-kpi-sub">
                 Remaining: {Math.max(0, po.quantity - po.completedQty)} pcs · Slack:{' '}
-                {Number.isFinite(afterPoRisk.slackHours) ? `${afterPoRisk.slackHours.toFixed(1)}h` : '∞'}
+                {/* -Infinity (zero output) arrives as null after JSON: a LATE order has no slack, never ∞. */}
+                {Number.isFinite(afterPoRisk.slackHours)
+                  ? `${afterPoRisk.slackHours.toFixed(1)}h`
+                  : afterPoRisk.status === 'LATE'
+                    ? 'none'
+                    : '∞'}
               </div>
             </div>
 
@@ -648,7 +711,8 @@ function App() {
                 <InfoTip term="fob" />
               </div>
               <div className="lp-kpi-value">
-                +${economicsDiff.extraRevenueUSD.toFixed(2)} FOB
+                {economicsDiff.extraRevenueUSD < 0 ? '−' : '+'}
+                {formatMoney(Math.abs(economicsDiff.extraRevenueUSD) * fx, currency, fx)} FOB
               </div>
               <div className="lp-kpi-sub">
                 Unit Labour:{' '}
@@ -852,6 +916,8 @@ function App() {
                   <input
                     className="lp-input"
                     type="date"
+                    min={cutoffInputBounds.min}
+                    max={cutoffInputBounds.max}
                     value={poCutoffDraft}
                     onChange={(e) => setPoCutoffDraft(e.target.value)}
                   />
@@ -927,7 +993,7 @@ function App() {
                         </td>
                         <td>{calcWp !== undefined ? calcWp.toFixed(2) : '—'}</td>
                         <td>
-                          {effStations}
+                          {Number(effStations).toFixed(2)}
                           {actWpCount > 0 && Math.abs(actWpCount - effStations) > 0.05
                             ? ` (${actWpCount} W/P)`
                             : ''}
@@ -973,17 +1039,26 @@ function App() {
 
                 <div className="lp-kpi-label">Toggle Machine Breakdowns ({activeLine.machines.length} W/P)</div>
                 <div className="lp-chips">
-                  {activeLine.machines.map((m) => (
-                    <button
-                      key={m.id}
-                      type="button"
-                      disabled={busy}
-                      className={`lp-chip ${downSet.has(m.id) ? 'active' : ''}`}
-                      onClick={() => toggleMachineDown(m.id)}
-                    >
-                      {m.id} ({m.machineCode || m.type})
-                    </button>
-                  ))}
+                  {activeLine.machines.map((m) => {
+                    const stopMin = fullDownSet.has(m.id) ? 0 : stopMinByMachine.get(m.id) || 0;
+                    return (
+                      <button
+                        key={m.id}
+                        type="button"
+                        disabled={busy}
+                        className={`lp-chip ${fullDownSet.has(m.id) ? 'active' : stopMin > 0 ? 'stoppage' : ''}`}
+                        title={
+                          stopMin > 0
+                            ? `Timed stoppage (${Math.round(stopMin)} min) — click to clear it`
+                            : undefined
+                        }
+                        onClick={() => toggleMachineDown(m.id)}
+                      >
+                        {m.id} ({m.machineCode || m.type})
+                        {stopMin > 0 ? ` ⏸ ${Math.round(stopMin)}m` : ''}
+                      </button>
+                    );
+                  })}
                 </div>
 
                 <div className="lp-kpi-label" style={{ marginTop: '8px' }}>
@@ -1105,7 +1180,8 @@ function App() {
         ref={floorSheetRef}
         data={data}
         siteUrl={siteUrl || data.siteUrl || ''}
-        initialMode={floorSheetMode}
+        initialMode={floorSheetRequest.mode}
+        openRequestId={floorSheetRequest.seq}
       />
       <CustomStyleDialog
         ref={customStyleRef}

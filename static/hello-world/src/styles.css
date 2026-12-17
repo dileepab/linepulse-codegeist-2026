@@ -129,6 +129,17 @@ body {
   background: #004d33;
 }
 
+/* Reset armed: second click within 5 s deletes the seeded Jira issues */
+.lp-btn-danger {
+  background: #de350b;
+  border-color: #de350b;
+  color: #ffffff;
+}
+
+.lp-btn-danger:hover:not(:disabled) {
+  background: #bf2600;
+}
+
 .lp-badge {
   display: inline-flex;
   align-items: center;
@@ -266,6 +277,14 @@ body {
   background: var(--red-bg);
   border-color: #ff8f73;
   color: var(--red-text);
+  font-weight: 700;
+}
+
+/* Timed machine stoppage (not a full-shift breakdown) */
+.lp-chip.stoppage {
+  background: var(--amber-bg);
+  border-color: #ffc400;
+  color: #974f0c;
   font-weight: 700;
 }
 
@@ -544,6 +563,12 @@ body {
   font-size: 9.5px;
   font-weight: 800;
   color: #bf2600;
+}
+
+.lp-uline-stop-lbl {
+  font-size: 9.5px;
+  font-weight: 800;
+  color: #974f0c;
 }
 
 .lp-uline-spare-pool {

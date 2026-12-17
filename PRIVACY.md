@@ -1,7 +1,7 @@
 # Privacy & Data Security Policy — LinePulse (Apparel Execution Twin)
 
 **Effective Date:** December 8, 2026  
-**Last Updated:** December 8, 2026  
+**Last Updated:** December 18, 2026  
 **Application:** LinePulse — Apparel Execution Twin for Atlassian Jira & Rovo  
 **Hosting & Data Residency Model:** `100% Runs on Atlassian` (Atlassian Forge Hosted Runtime & Storage — Zero External Egress)
 
@@ -24,7 +24,7 @@ LinePulse requests only three minimal Jira-scoped permissions:
 | Forge Scope | Purpose & Data Accessed | Stored Outside Atlassian? |
 | :--- | :--- | :---: |
 | `read:jira-work` | Reads Jira project keys/names and work item fields (`summary`, `description`, `status`, `labels`) within user-selected projects to parse shop-floor disruption tags (`[BREAKDOWN]`, `[SUPPLY]`, `[ABSENT]`, `[REWORK]`) and Purchase Order (`[PO]`) cutoff metadata. | **No** |
-| `write:jira-work` | Creates user-requested demo issues (`Seed Jira Demo`), shop-floor Andon dispatch tickets (`+ Floor Call (Andon)`), and posts deterministic simulation/rebalance comments in Atlassian Document Format (ADF v1) onto linked disruption and PO issues. | **No** |
+| `write:jira-work` | Creates user-requested demo issues (`Seed Jira Demo`), shop-floor Andon dispatch tickets (`+ Floor Call (Andon)`), and posts deterministic simulation/rebalance comments in Atlassian Document Format (ADF v1) onto linked disruption and PO issues. On `Reset`, or when `Seed Jira Demo` seeds again, deletes the two demo issues it created before, if the user's Jira permissions allow deleting issues. | **No** |
 | `storage:app` | Persists sewing-line configurations, custom GSD operation breakdowns, operator skill-matrix proficiency percentages, currency display preferences, active floor shocks, and webhook deduplication hashes in `@forge/kvs`. | **No** |
 
 ---
@@ -39,7 +39,7 @@ LinePulse requests only three minimal Jira-scoped permissions:
 
 ## 4. Data Retention, Reset & Deletion
 
-- **In-App Reset:** Clicking **`Reset`** in the LinePulse Command Center immediately overwrites stored line state, custom styles, and active shocks in `@forge/kvs` back to clean factory defaults.
+- **In-App Reset:** The first click on **`Reset`** in the LinePulse Command Center only arms it (the button reads **`Click again to reset`** for 5 seconds). A second click overwrites stored line state, custom styles, and active shocks in `@forge/kvs` with clean factory defaults and deletes the two Jira issues created by `Seed Jira Demo` (the Export PO and the Floor Disruption) as the signed-in user, if that user's Jira permissions allow deleting issues (otherwise they stay and can be deleted by hand).
 - **Uninstallation:** Uninstalling LinePulse from an Atlassian Cloud site revokes all app permissions immediately; stored `@forge/kvs` app data is lifecycle-managed and purged according to [Atlassian Forge Data Residency & Storage Policies](https://developer.atlassian.com/platform/forge/Hosted-storage/).
 - **Data Subject & Deletion Requests:** Site administrators may reset app storage directly in the UI at any time or open a request via our support portal below.
 
@@ -49,7 +49,7 @@ LinePulse requests only three minimal Jira-scoped permissions:
 
 - Runs inside Atlassian Forge's isolated V8/Node.js sandbox with strict Content Security Policy (CSP) enforcement.
 - Uses Forge's native `api.asApp()` and `api.asUser()` short-lived OAuth 2.0 context tokens—no static API keys or credentials are stored.
-- Webhook event handlers (`avi:jira:created:issue`, `avi:jira:updated:issue`, `avi:jira:assigned:issue`) enforce `ignoreSelf: true`, FNV-1a alert-hash deduplication, and cooldown guards.
+- Webhook event handlers (`avi:jira:created:issue`, `avi:jira:updated:issue`) enforce `ignoreSelf: true`, FNV-1a alert-hash deduplication, and cooldown guards.
 
 ---
 

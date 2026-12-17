@@ -151,7 +151,7 @@ function summarizeShocksText(shocks: ShockEvent[]): string {
       s.type === 'ABSENT'
         ? `Absent: ${s.operatorId}`
         : s.type === 'MACHINE_DOWN'
-          ? `Machine Down: ${s.machineId}`
+          ? `Machine Down: ${s.machineId}${s.durationMin !== undefined ? ` (${s.durationMin} min)` : ''}`
           : `Rework Spike: ${s.operationId} (${Math.round(s.reworkRate * 100)}%)`
     )
     .join(' · ');

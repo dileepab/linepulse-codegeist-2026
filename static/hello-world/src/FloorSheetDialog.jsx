@@ -1,7 +1,7 @@
-import React, { forwardRef, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { forwardRef, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import ReactDOM from 'react-dom';
 import { router } from '@forge/bridge';
-import { formatMoney } from './formatUtils';
+import { formatMoney, splitMachineDowntime } from './formatUtils';
 import LinePulseLogo from './LinePulseLogo';
 import { buildQrSvgData } from './qrSvg';
 
@@ -36,6 +36,15 @@ function resolveJiraSiteBaseUrl(siteUrlProp, dataSiteUrl) {
     }
   }
   return 'https://one-atlas-cxqx.atlassian.net';
+}
+
+// Jira drops `summary` on /secure/CreateIssue.jspa; CreateIssueDetails!init.jspa prefills it but needs an issue type id.
+function buildJiraCreateUrl(baseSiteUrl, projectId, issueTypeId, summary) {
+  const summaryParam = summary ? `&summary=${encodeURIComponent(summary)}` : '';
+  if (issueTypeId) {
+    return `${baseSiteUrl}/secure/CreateIssueDetails!init.jspa?pid=${projectId}&issuetype=${encodeURIComponent(issueTypeId)}${summaryParam}`;
+  }
+  return `${baseSiteUrl}/secure/CreateIssue.jspa?pid=${projectId}${summaryParam}`;
 }
 
 function escapeCsv(val) {
@@ -265,17 +274,25 @@ const MACHINE_DETAIL_COLUMNS = [
 ];
 
 const FloorSheetDialog = forwardRef(function FloorSheetDialog(
-  { data, siteUrl = '', initialMode = 'after' },
+  { data, siteUrl = '', initialMode = 'after', openRequestId = 0 },
   ref
 ) {
   const [sheetMode, setSheetMode] = useState(initialMode || 'after');
   const dialogElRef = useRef(null);
 
-  useEffect(() => {
-    if (initialMode) {
-      setSheetMode(initialMode);
-    }
-  }, [initialMode]);
+  // Every open request (Print Floor Sheet, Machine QR, Handover) bumps openRequestId, so the dialog
+  // always shows the requested mode, even if the same mode was requested last time and changed since.
+  useLayoutEffect(() => {
+    setSheetMode(initialMode || 'after');
+  }, [initialMode, openRequestId]);
+
+  // Callers that do not pass openRequestId (the Jira issue panel) re-open with the same initialMode, so the
+  // effect above would not fire. Going back to the requested mode on every close covers them too.
+  const initialModeRef = useRef(initialMode);
+  initialModeRef.current = initialMode;
+  const resetSheetMode = useCallback(() => {
+    setSheetMode(initialModeRef.current || 'after');
+  }, []);
 
   const setDialogRef = useCallback(
     (node) => {
@@ -338,7 +355,11 @@ const FloorSheetDialog = forwardRef(function FloorSheetDialog(
       editionLabel = 'RAW BASELINE';
     }
 
-    const downSet = new Set(shocks.filter((s) => s.type === 'MACHINE_DOWN').map((s) => s.machineId));
+    // Short timed stoppages are not breakdowns: only full-shift downs show as DOWN on the sheet and QR cards.
+    const { fullDown: downSet, stopMin: stopMinByMachine } = splitMachineDowntime(
+      shocks,
+      viewLine.shiftMinutes || 480
+    );
     const absentSet = new Set(shocks.filter((s) => s.type === 'ABSENT').map((s) => s.operatorId));
 
     const opNameById = new Map(viewLine.operators.map((o) => [o.id, o.name]));
@@ -502,19 +523,36 @@ const FloorSheetDialog = forwardRef(function FloorSheetDialog(
         : shocks
             .map((s) =>
               s.type === 'MACHINE_DOWN'
-                ? `${s.machineId} DOWN`
+                ? downSet.has(s.machineId)
+                  ? `${s.machineId} DOWN`
+                  : stopMinByMachine.has(s.machineId)
+                    ? `${s.machineId} STOP ${Math.round(stopMinByMachine.get(s.machineId))}m`
+                    : `${s.machineId} (outside shift)`
                 : s.type === 'ABSENT'
                   ? `${(opNameById.get(s.operatorId) || s.operatorId).split(' (')[0]} ABSENT`
                   : `${s.operationId} REWORK`
             )
             .join(', ');
 
-    const mcChangeMoves = plan.moves
+    // The change log must belong to the printed tier: LinePulse moves on the rebalanced sheet, the
+    // supervisor's own moves on the supervisor sheet, and nothing on the raw baseline.
+    const tierMoves =
+      sheetMode === 'before'
+        ? []
+        : sheetMode === 'supervisor' && supTier
+          ? Array.isArray(supTier.moves)
+            ? supTier.moves
+            : Array.isArray(plan.supervisorFix?.moves)
+              ? plan.supervisorFix.moves
+              : []
+          : plan.moves;
+
+    const mcChangeMoves = tierMoves
       .filter((m) => m.kind === 'MACHINE_SWAP')
-      .map((m) => `${m.fromMachineId || 'Down'} → ${m.toMachineId}`)
+      .map((m) => `${m.fromMachineId || 'Down'} → ${m.toMachineId || 'Unstaffed'}`)
       .join('; ');
 
-    const placeChangeMoves = plan.moves
+    const placeChangeMoves = tierMoves
       .filter((m) => m.kind === 'REASSIGN' || m.kind === 'SWAP')
       .map((m) => `${(opNameById.get(m.operatorId) || m.operatorId).split(' ')[0]} (${m.kind})`)
       .join('; ');
@@ -536,11 +574,16 @@ const FloorSheetDialog = forwardRef(function FloorSheetDialog(
     const projects = data.projects || [];
     const selectedProj =
       projects.find((p) => p.key === data.selectedProjectKey) || projects[0] || null;
+    // The server's issue type id belongs to data.selectedProjectKey; never pair it with a fallback project.
+    const createIssueTypeId =
+      selectedProj && selectedProj.key === data.selectedProjectKey && data.selectedProjectIssueTypeId
+        ? String(data.selectedProjectIssueTypeId)
+        : '';
     const seededPoKey = data.seeded?.poIssueKey || '';
     const sheetQrUrl = seededPoKey
       ? `${baseSiteUrl}/browse/${seededPoKey}`
       : selectedProj?.id
-        ? `${baseSiteUrl}/secure/CreateIssue.jspa?pid=${selectedProj.id}`
+        ? buildJiraCreateUrl(baseSiteUrl, selectedProj.id, createIssueTypeId, '')
         : `${baseSiteUrl}/jira/your-work`;
     const sheetQrCaption = seededPoKey
       ? `JIRA ${seededPoKey}`
@@ -551,12 +594,14 @@ const FloorSheetDialog = forwardRef(function FloorSheetDialog(
     const machineQrCards = allSeats.map((seat) => {
       const shockTag = `[BREAKDOWN] ${seat.machineId} Down (${activeLine.id})`;
       const qrUrl = selectedProj?.id
-        ? `${baseSiteUrl}/secure/CreateIssue.jspa?pid=${selectedProj.id}&summary=${encodeURIComponent(shockTag)}`
+        ? buildJiraCreateUrl(baseSiteUrl, selectedProj.id, createIssueTypeId, shockTag)
         : `${baseSiteUrl}/jira/your-work`;
       const opSummary =
         seat.seatOps.length > 0
           ? seat.seatOps.map((o) => `SQ ${o.displaySeq}: ${o.name}`).join(' / ')
-          : 'Standby Spare Pool (Ready for Swap)';
+          : seat.isDown
+            ? 'Machine DOWN · Awaiting Mechanic (Not in Swap Pool)'
+            : 'Standby Spare Pool (Ready for Swap)';
       return {
         ...seat,
         shockTag,
@@ -620,13 +665,16 @@ const FloorSheetDialog = forwardRef(function FloorSheetDialog(
     const observer = new MutationObserver(syncOpenClass);
     observer.observe(dlg, { attributes: true, attributeFilter: ['open'] });
     dlg.addEventListener('close', syncOpenClass);
+    // Native listener: React 16 does not reliably deliver onClose for <dialog> (Esc, Close ×, backdrop).
+    dlg.addEventListener('close', resetSheetMode);
 
     return () => {
       observer.disconnect();
       dlg.removeEventListener('close', syncOpenClass);
+      dlg.removeEventListener('close', resetSheetMode);
       document.body.classList.remove('lp-floorsheet-open');
     };
-  }, [hasData]);
+  }, [hasData, resetSheetMode]);
 
   if (!computed) return null;
 
@@ -679,6 +727,7 @@ const FloorSheetDialog = forwardRef(function FloorSheetDialog(
       dlg.close();
     } else {
       dlg.removeAttribute('open');
+      resetSheetMode(); // no 'close' event without the native dialog API
     }
   };
 
@@ -720,7 +769,8 @@ const FloorSheetDialog = forwardRef(function FloorSheetDialog(
       ),
       `TOTAL,,,,,,,"${totalSmv.toFixed(3)}","${presentMo}","${activeUSeats.length}","${viewSim.outputPerHour.toFixed(1)}","${escapeCsv(benchmarkLine)}"`,
     ];
-    const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    // UTF-8 BOM so Excel decodes "—", "·" and "→" instead of falling back to the ANSI code page.
+    const blob = new Blob(['\uFEFF', lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -745,12 +795,19 @@ const FloorSheetDialog = forwardRef(function FloorSheetDialog(
   const handleDownloadPrintableHtml = () => {
     const sheetEl = document.getElementById('lp-printable-floor-sheet');
     if (!sheetEl) return;
-    const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"/><title>GSD Operation Breakdown Sheet — ${viewLine.style.styleId}</title><style>${STANDALONE_PRINT_CSS}</style></head><body onload="window.print()">${sheetEl.innerHTML}</body></html>`;
+    const isQr = sheetMode === 'qr';
+    const docTitle = isQr
+      ? `Sewing Machine Breakdown QR Labels — ${viewLine.style.styleId}`
+      : `GSD Operation Breakdown Sheet — ${viewLine.style.styleId}`;
+    const fileName = isQr
+      ? `LinePulse-Machine-QR-Labels-${viewLine.style.styleId}.html`
+      : `LinePulse-Printable-A4-GSD-${viewLine.style.styleId}.html`;
+    const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"/><title>${docTitle}</title><style>${STANDALONE_PRINT_CSS}</style></head><body onload="window.print()">${sheetEl.innerHTML}</body></html>`;
     const blob = new Blob([html], { type: 'text/html;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `LinePulse-Printable-A4-GSD-${viewLine.style.styleId}.html`;
+    a.download = fileName;
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -1210,7 +1267,7 @@ const FloorSheetDialog = forwardRef(function FloorSheetDialog(
                     color: card.isDown ? '#bf2600' : '#172b4d',
                   }}
                 >
-                  {card.mcNorm} · {card.seatOps.length > 0 ? `SQ ${card.sqLabel}` : 'SPARE'}
+                  {card.mcNorm} · {card.seatOps.length > 0 ? `SQ ${card.sqLabel}` : card.isDown ? 'DOWN' : 'SPARE'}
                 </span>
               </div>
               <div

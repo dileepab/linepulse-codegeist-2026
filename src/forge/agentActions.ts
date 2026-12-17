@@ -13,11 +13,28 @@ import {
   type ProductionOrder,
   type ShockEvent,
 } from '../domain';
-import { buildRiskAlertComment, processDisruptionIssue } from './eventTriggers';
-import { getJiraIssue, postIssueComment } from './jiraContext';
+import { buildRiskAlertComment, computeIssueShockHash, processDisruptionIssue } from './eventTriggers';
+import { getJiraIssue, isIssueStatusDone, logJiraFailure, postIssueComment, tryPostComment } from './jiraContext';
 import { buildHandoverAdf, buildRebalanceAppliedAdf, buildRiskAlertAdf } from './richAdf';
 import { parseJiraIssueToShocks } from './shockParser';
-import { buildShockSignature, loadPlantState, recordCommentCooldown, savePlantState, type PlantState } from './storage';
+import {
+  assertPlantStateFits,
+  assertValidCutoffDate,
+  buildShockSignature,
+  clearBaselineAssignments,
+  compactBaselineAssignments,
+  ensureShockBuckets,
+  getBaselineAssignments,
+  loadPlantState,
+  poAlertKey,
+  poForLine,
+  recomputeLineShocks,
+  recordCommentCooldown,
+  savePlantState,
+  setActiveLine,
+  setBaselineAssignments,
+  type PlantState,
+} from './storage';
 
 export interface ActionRuntimeContext {
   jira?: {
@@ -101,6 +118,18 @@ function normalizeOperationId(rawId: string, line: ProductionLine): string {
   return hit ? hit.id : rawId;
 }
 
+/** True for the linked Export PO issue: the seeded PO key, the "linepulse-po" label, or a "[PO-" summary. */
+export function isLinePulsePoIssue(
+  state: PlantState,
+  issue: { key: string; fields: { summary?: string; labels?: string[] } }
+): boolean {
+  return (
+    issue.key === state.seeded?.poIssueKey ||
+    (issue.fields.labels ?? []).includes('linepulse-po') ||
+    (issue.fields.summary ?? '').includes('[PO-')
+  );
+}
+
 export function mergeShockLists(base: ShockEvent[], incoming: ShockEvent[]): ShockEvent[] {
   const byKey = new Map<string, ShockEvent>();
   for (const s of [...base, ...incoming]) {
@@ -115,7 +144,10 @@ export function mergeShockLists(base: ShockEvent[], incoming: ShockEvent[]): Sho
   return Array.from(byKey.values());
 }
 
-/** Evaluates baseline + optimal rebalance metrics without mutating KVS storage. */
+/**
+ * Evaluates baseline + optimal rebalance metrics without mutating KVS storage. The line is judged
+ * against its own PO (poForLine), with `poOverride` applied on top.
+ */
 export function evaluateScenario(
   state: PlantState,
   options: {
@@ -127,7 +159,7 @@ export function evaluateScenario(
 ) {
   const line = resolveLine(state, options.lineId);
   const shocks = options.shocks ?? state.shocksByLine[line.id] ?? [];
-  const po: ProductionOrder = { ...state.po, ...(options.poOverride ?? {}) };
+  const po: ProductionOrder = { ...poForLine(state, line.id), ...(options.poOverride ?? {}) };
   const today = options.todayDate ?? todayUtcDate();
 
   const effective = applyShocks(line, shocks);
@@ -178,6 +210,61 @@ export function evaluateScenario(
 }
 
 /**
+ * Before an Apply Rebalance from a Jira issue: when `issueKey` is an open LinePulse disruption whose
+ * parsed shocks are not all tracked in its line's issue bucket (an open floor call after Reset or
+ * re-seed, or an issue whose chip was toggled off), adds them there, as the issue panel previews
+ * them merged into the line, so the commit uses the plan the panel showed. No alert comment is
+ * posted. Nothing changes when the issue cannot be fetched, is Done, is not a disruption, or names
+ * another line than `lineId`. Returns the issue's line id when its shocks were added.
+ */
+export async function trackOpenIssueShocks(
+  state: PlantState,
+  issueKey: string,
+  lineId?: string
+): Promise<string | undefined> {
+  let issue: Awaited<ReturnType<typeof getJiraIssue>>;
+  try {
+    issue = await getJiraIssue(issueKey);
+  } catch (err) {
+    logJiraFailure(`Apply Rebalance could not check ${issueKey}; applying the line's tracked shocks`, err);
+    return undefined;
+  }
+  if (isIssueStatusDone(issue.fields.status)) {
+    return undefined;
+  }
+  const parsed = parseJiraIssueToShocks(
+    { summary: issue.fields.summary, description: issue.fields.description, labels: issue.fields.labels },
+    state.lines,
+    state.activeLineId
+  );
+  if (!parsed.isDisruption || parsed.shocks.length === 0) {
+    return undefined;
+  }
+  if (lineId && resolveLine(state, lineId).id !== parsed.lineId) {
+    return undefined;
+  }
+  ensureShockBuckets(state);
+  const bucket = state.issueShocksByLine![parsed.lineId];
+  if (!bucket) {
+    return undefined;
+  }
+  const tracked = new Set((bucket[issue.key] ?? []).map((s) => JSON.stringify(s)));
+  if (parsed.shocks.every((s) => tracked.has(JSON.stringify(s)))) {
+    return undefined;
+  }
+  // An issue is tracked on one line only (as the trigger does).
+  for (const [otherLineId, byIssue] of Object.entries(state.issueShocksByLine!)) {
+    if (otherLineId !== parsed.lineId && byIssue[issue.key]) {
+      delete byIssue[issue.key];
+      recomputeLineShocks(state, otherLineId);
+    }
+  }
+  bucket[issue.key] = mergeShockLists(bucket[issue.key] ?? [], parsed.shocks);
+  recomputeLineShocks(state, parsed.lineId);
+  return parsed.lineId;
+}
+
+/**
  * Shared mutation helper used by both the UI resolver and Rovo Agent/MCP actions
  * to commit optimal line rebalances to Forge KVS and update Jira issues cleanly.
  */
@@ -195,18 +282,30 @@ export async function commitLineRebalance(
   const line = state.lines[idx]!;
   const shocks = state.shocksByLine[line.id] ?? [];
   const today = options.todayDate ?? todayUtcDate();
+  const linePo = poForLine(state, line.id);
 
   const plan = rebalance(line, shocks);
   const present = applyShocks(line, shocks).presentOperatorIds;
   const beforeEcon = computeShiftEconomics(line, plan.before.sim, present, state.payroll);
   const afterEcon = computeShiftEconomics(plan.after.line, plan.after.sim, present, state.payroll);
   const econDiff = compareEconomics(beforeEcon, afterEcon);
-  const afterRisk = assessPo(state.po, plan.after.sim.outputPerHour, today);
+  const afterRisk = assessPo(linePo, plan.after.sim.outputPerHour, today);
 
   if (plan.after.sim.outputPerHour > 0) {
-    state.lines[idx] = plan.after.line;
+    // Keep the stations from before the first rebalance under these shocks; recomputeLineShocks puts
+    // them back once the line has no shocks left, so returning operators are re-seated. The baseline
+    // is re-stored compactly against the new stations (only what the rebalances changed in full).
+    const baseline =
+      getBaselineAssignments(line) ?? (shocks.length > 0 ? line.assignments.map((a) => ({ ...a })) : undefined);
+    const afterLine = plan.after.line;
+    clearBaselineAssignments(afterLine);
+    if (baseline) {
+      setBaselineAssignments(afterLine, baseline);
+    }
+    state.lines[idx] = afterLine;
   }
-  state.activeLineId = line.id;
+  setActiveLine(state, line.id);
+  compactBaselineAssignments(state);
 
   const noteLine = options.reason ? `Reason: ${options.reason}` : undefined;
   const moveSummary =
@@ -224,7 +323,7 @@ export async function commitLineRebalance(
 
   const appliedAdf = buildRebalanceAppliedAdf({
     lineName: line.name,
-    po: state.po,
+    po: linePo,
     plan,
     afterRiskStatus: afterRisk.status,
     extraPieces: econDiff.extraPieces,
@@ -235,26 +334,40 @@ export async function commitLineRebalance(
   });
 
   const commentedIssueKeys: string[] = [];
+  const commentWarnings: string[] = [];
   const targets = Array.from(
     new Set([state.seeded?.poIssueKey, options.issueKey?.trim()].filter((k): k is string => Boolean(k)))
   );
   const shockSignature = buildShockSignature(shocks);
+  // The PO issue's cooldown is per line, like its trigger alert dedupe.
+  const cooldownKeyOf = (key: string) => (key === state.seeded?.poIssueKey ? poAlertKey(key, line.id) : key);
+  // Fail before any comment is posted when the new state could not be saved (KVS value size limit);
+  // the caller's state object is left changed, so callers discard it (each request loads its own).
+  assertPlantStateFits(
+    state,
+    `Apply Rebalance on ${line.name}`,
+    targets.reduce((n, key) => n + cooldownKeyOf(key).length + shockSignature.length + 32, 0),
+    'No Jira comment was posted.'
+  );
   const nowMs = Date.now();
   for (const key of targets) {
-    await postIssueComment(key, commentParagraphs, appliedAdf);
-    recordCommentCooldown(state, key, shockSignature, nowMs);
-    commentedIssueKeys.push(key);
+    if (await tryPostComment(postIssueComment, key, commentParagraphs, appliedAdf, commentWarnings)) {
+      recordCommentCooldown(state, cooldownKeyOf(key), shockSignature, nowMs);
+      commentedIssueKeys.push(key);
+    }
   }
 
   await savePlantState(state);
-  return { state, line: plan.after.line, plan, afterRisk, econDiff, commentedIssueKeys };
+  return { state, line: plan.after.line, plan, afterRisk, econDiff, commentedIssueKeys, commentWarnings };
 }
 
 /** Rovo/MCP Action 1: Check Export PO vessel cutoff status & current line bottlenecks. */
 export async function rovoGetPoStatus(payload?: ActionRequestPayload, context?: ActionRuntimeContext) {
   const { inputs } = extractInputs(payload, context);
   const state = await loadPlantState();
-  const cutoffOverride = asTrimmedString(inputs.cutoffDate);
+  const rawCutoffOverride = asTrimmedString(inputs.cutoffDate);
+  // A typo such as a 6-digit year would make the day-by-day cutoff check run until the action times out.
+  const cutoffOverride = rawCutoffOverride ? assertValidCutoffDate(rawCutoffOverride, todayUtcDate()) : undefined;
   const lineId = asTrimmedString(inputs.lineId);
 
   const evalResult = evaluateScenario(state, {
@@ -375,7 +488,8 @@ export async function rovoSimulateShock(payload?: ActionRequestPayload, context?
   const combinedShocks = mergeShockLists(baseShocks, [...jiraParsedShocks, ...manualShocks]);
 
   const orderQty = asPositiveNumber(inputs.orderQty);
-  const cutoffDate = asTrimmedString(inputs.cutoffDate);
+  const rawCutoffDate = asTrimmedString(inputs.cutoffDate);
+  const cutoffDate = rawCutoffDate ? assertValidCutoffDate(rawCutoffDate, todayUtcDate()) : undefined;
   const evalResult = evaluateScenario(state, {
     lineId: targetLine.id,
     shocks: combinedShocks,
@@ -604,6 +718,7 @@ export async function rovoApplyRebalance(payload?: ActionRequestPayload, context
     extraPieces: committed.econDiff.extraPieces,
     extraFobRevenueUsd: committed.econDiff.extraRevenueUSD,
     commentedIssueKeys: committed.commentedIssueKeys,
+    commentWarnings: committed.commentWarnings,
     movesApplied: committed.plan.moves.length,
   };
 }
@@ -611,6 +726,7 @@ export async function rovoApplyRebalance(payload?: ActionRequestPayload, context
 /**
  * Rovo/MCP Action 5: Analyze a Jira disruption work item and post a deterministic risk + rebalance
  * plan onto that issue (and linked Export PO), bypassing dedupe when explicitly requested by a user/agent.
+ * Refuses a Done issue and an issue that is neither a floor disruption nor the Export PO issue.
  */
 export async function rovoPostIssuePlan(payload?: ActionRequestPayload, context?: ActionRuntimeContext) {
   const { inputs, issueKeyFromContext } = extractInputs(payload, context);
@@ -622,9 +738,21 @@ export async function rovoPostIssuePlan(payload?: ActionRequestPayload, context?
   const state = await loadPlantState();
   const issue = await getJiraIssue(issueKey);
   const today = todayUtcDate();
-  const isDone =
-    issue.fields.status?.statusCategory?.key === 'done' ||
-    (issue.fields.status?.name ?? '').toLowerCase() === 'done';
+  if (isIssueStatusDone(issue.fields.status)) {
+    throw new Error(
+      `${issue.key} is Done: LinePulse cleared its station hold when it was resolved, so no plan was posted. Reopen it to analyze it again.`
+    );
+  }
+  const parsed = parseJiraIssueToShocks(
+    { summary: issue.fields.summary, description: issue.fields.description, labels: issue.fields.labels },
+    state.lines,
+    state.activeLineId
+  );
+  if (!parsed.isDisruption && !isLinePulsePoIssue(state, issue)) {
+    throw new Error(
+      `${issue.key} is not a LinePulse floor disruption: no machine breakdown, absent operator or rework spike was found in its summary, description or labels, and it is not the linked Export PO issue. Nothing was posted.`
+    );
+  }
 
   // Run standard trigger pipeline first; if already deduplicated by the background trigger,
   // post a fresh explicit agent summary anyway so the assigned agent always answers on the issue.
@@ -635,22 +763,28 @@ export async function rovoPostIssuePlan(payload?: ActionRequestPayload, context?
       summary: issue.fields.summary,
       description: issue.fields.description,
       labels: issue.fields.labels,
-      isDone,
+      isDone: false,
     },
     today
   );
+  const commentWarnings = [...triggerResult.commentWarnings];
+  // Use the keys this call actually commented on: when every trigger post failed, no event is logged,
+  // so recentEvents[0] may be an older event.
+  const alreadyCommented = triggerResult.commentedIssueKeys;
+  const latest = alreadyCommented.length > 0 ? triggerResult.state.recentEvents[0] : undefined;
 
-  if (triggerResult.handled) {
-    const latest = triggerResult.state.recentEvents[0];
+  if (alreadyCommented.includes(issue.key)) {
     return {
       posted: true,
       issueKey: issue.key,
       poRiskStatus: latest?.poRiskStatus ?? 'UNKNOWN',
-      commentedIssueKeys: latest?.commentedIssueKeys ?? [issue.key],
+      commentedIssueKeys: alreadyCommented,
+      commentWarnings,
     };
   }
 
-  const evalResult = evaluateScenario(triggerResult.state);
+  // The issue's own line (for the PO issue: the line its text names, else the active line) and its PO.
+  const evalResult = evaluateScenario(triggerResult.state, { lineId: parsed.lineId });
   const alertParams = {
     triggerIssueKey: issue.key,
     lineName: evalResult.line.name,
@@ -668,19 +802,49 @@ export async function rovoPostIssuePlan(payload?: ActionRequestPayload, context?
 
   const targets = Array.from(
     new Set([issue.key, triggerResult.state.seeded?.poIssueKey].filter((k): k is string => Boolean(k)))
-  );
+  ).filter((k) => !alreadyCommented.includes(k));
   const shockSignature = buildShockSignature(evalResult.shocks);
   const nowMs = Date.now();
+  const recordPlanPosted = (target: PlantState, key: string) => {
+    if (key === issue.key && parsed.isDisruption) {
+      // Same per-issue dedupe as the trigger, so a later Sync does not post this alert again.
+      target.lastAlertHashes[`issue:${key}`] = computeIssueShockHash(parsed.lineId, parsed.shocks);
+      recordCommentCooldown(target, key, buildShockSignature(parsed.shocks), nowMs);
+    } else if (key === target.seeded?.poIssueKey) {
+      // The PO issue's cooldown is per line, like its trigger alert dedupe.
+      recordCommentCooldown(target, poAlertKey(key, evalResult.line.id), shockSignature, nowMs);
+    } else {
+      recordCommentCooldown(target, key, shockSignature, nowMs);
+    }
+  };
+  // Fail before posting when the dedupe entries of these posts would not fit in the saved state.
+  const projected: PlantState = {
+    ...triggerResult.state,
+    lastAlertHashes: { ...triggerResult.state.lastAlertHashes },
+  };
+  targets.forEach((key) => recordPlanPosted(projected, key));
+  assertPlantStateFits(
+    projected,
+    `The LinePulse plan for ${issue.key}`,
+    0,
+    alreadyCommented.length > 0
+      ? `No plan comment was posted (the alert on ${alreadyCommented.join(', ')} was already posted and saved).`
+      : 'No Jira comment was posted.'
+  );
+  const commentedIssueKeys = [...alreadyCommented];
   for (const key of targets) {
-    await postIssueComment(key, commentLines, alertAdf);
-    recordCommentCooldown(triggerResult.state, key, shockSignature, nowMs);
+    if (await tryPostComment(postIssueComment, key, commentLines, alertAdf, commentWarnings)) {
+      recordPlanPosted(triggerResult.state, key);
+      commentedIssueKeys.push(key);
+    }
   }
   await savePlantState(triggerResult.state);
 
   return {
-    posted: true,
+    posted: commentedIssueKeys.length > 0,
     issueKey: issue.key,
     poRiskStatus: evalResult.afterPoRisk.status,
-    commentedIssueKeys: targets,
+    commentedIssueKeys,
+    commentWarnings: Array.from(new Set(commentWarnings)),
   };
 }

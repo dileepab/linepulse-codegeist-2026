@@ -9,19 +9,34 @@ import {
   type RebalancePlan,
   type ShockEvent,
 } from '../domain';
-import { getJiraIssueAsApp, postIssueComment, postIssueCommentAsApp } from './jiraContext';
+import {
+  getJiraIssueAsApp,
+  isIssueStatusDone,
+  logError,
+  logJiraFailure,
+  logWarning,
+  postIssueComment,
+  postIssueCommentAsApp,
+  tryPostComment,
+} from './jiraContext';
 import { buildRecoveryAdf, buildRiskAlertAdf } from './richAdf';
 import { computeAlertHash, parseJiraIssueToShocks, type DepartmentAttribution } from './shockParser';
 import {
+  PlantStateTooLargeError,
+  assertPlantStateFits,
   buildShockSignature,
   ensureShockBuckets,
   isWithinCommentCooldown,
   loadPlantState,
+  poAlertKey,
+  poForLine,
   recomputeLineShocks,
   recordCommentCooldown,
   savePlantState,
+  setActiveLine,
   shockKey,
   type PlantState,
+  type TriggerEventRecord,
 } from './storage';
 
 export interface JiraIssueEventPayload {
@@ -49,10 +64,74 @@ function formatShockList(shocks: ShockEvent[]): string {
       s.type === 'ABSENT'
         ? `Absent: ${s.operatorId}`
         : s.type === 'MACHINE_DOWN'
-          ? `Machine Down: ${s.machineId}`
+          ? `Machine Down: ${s.machineId}${s.durationMin !== undefined ? ` (${s.durationMin} min)` : ''}`
           : `Rework Spike: ${s.operationId} (${Math.round(s.reworkRate * 100)}%)`
     )
     .join(' | ');
+}
+
+/**
+ * Dedupe hash for a disruption issue's own alert comment: its line plus its own parsed shocks, so the
+ * issue is alerted again only when its own shocks change (other line changes re-alert the PO only).
+ */
+export function computeIssueShockHash(lineId: string, shocks: ShockEvent[]): string {
+  const canonical = [...shocks].sort((a, b) => shockKey(a).localeCompare(shockKey(b)));
+  const payload = JSON.stringify({ lineId, shocks: canonical });
+  let hash = 2166136261;
+  for (let i = 0; i < payload.length; i++) {
+    hash ^= payload.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return `own:${(hash >>> 0).toString(16)}`;
+}
+
+/** A trigger-log summary with the comment warnings of the event appended, so the log shows a failed post. */
+function summaryWithWarnings(summary: string, warnings: string[]): string {
+  const unique = Array.from(new Set(warnings));
+  return unique.length > 0 ? `${summary} · Warning: ${unique.join('; ')}` : summary;
+}
+
+/**
+ * Room kept in the pre-post size check for what a failed post adds to the saved state: its comment
+ * warning appended to the logged event's summary (about 70 bytes per post, two posts at most).
+ */
+const COMMENT_WARNING_RESERVE_BYTES = 256;
+
+/**
+ * Checks, before any comment is posted, that the state saved after the posts fits in one Forge KVS
+ * value: a copy of `state` with the logged `event` and what `recordPosts` adds when every post
+ * succeeds (dedupe hashes, cooldowns), plus the warning reserve. Throws a PlantStateTooLargeError
+ * otherwise, so a refused alert or recovery posts nothing and later Syncs do not post it again.
+ */
+function assertFitsAfterPosts(
+  state: PlantState,
+  event: TriggerEventRecord,
+  recordPosts: (target: PlantState) => void,
+  action: string,
+  note: string
+): void {
+  const projected: PlantState = {
+    ...state,
+    lastAlertHashes: { ...state.lastAlertHashes },
+    recentEvents: [event, ...state.recentEvents],
+  };
+  recordPosts(projected);
+  assertPlantStateFits(projected, action, COMMENT_WARNING_RESERVE_BYTES, note);
+}
+
+/**
+ * The stored Export PO alert hash of a line. A hash under the bare PO issue key was written by the
+ * earlier line-wide dedupe for whichever line alerted last: the line whose current hash it matches
+ * adopts it (once; the bare key is then removed), so the migration posts nothing again.
+ */
+function readPoAlertHash(state: PlantState, poIssueKey: string, lineId: string, currentHash: string): string | undefined {
+  const key = poAlertKey(poIssueKey, lineId);
+  const legacy = state.lastAlertHashes[poIssueKey];
+  if (legacy !== undefined && legacy === currentHash && state.lastAlertHashes[key] === undefined) {
+    state.lastAlertHashes[key] = legacy;
+    delete state.lastAlertHashes[poIssueKey];
+  }
+  return state.lastAlertHashes[key];
 }
 
 /** Builds clear Jira comment lines summarizing simulation impact, naive fix benchmark, and rebalance moves. */
@@ -135,7 +214,21 @@ export function buildRecoveryComment(params: {
   return lines;
 }
 
-/** Runs simulation + rebalance for a disruption issue, or clears shocks and posts recovery when Done. */
+/**
+ * Runs simulation + rebalance for a disruption issue, or clears shocks and posts recovery when Done.
+ * A deleted issue (`isDeleted`) has its shocks dropped without any comment. Comments are best-effort:
+ * a failed post adds a short entry to `commentWarnings` (also appended to the logged event's summary)
+ * and the state is saved anyway. An alert whose every post failed is logged as an event only with
+ * `logFailedAlerts` (the Jira trigger, which has no screen to show the warning on; Sync would log it
+ * again on every run). `commentedIssueKeys` lists the issues actually commented on by this call.
+ *
+ * The saved state's size is checked before any comment is posted: a state that would pass the Forge
+ * KVS value limit throws a PlantStateTooLargeError (message: `options.action` was not saved …
+ * `options.note`) with nothing posted and nothing saved; the `state` object is left changed, so the
+ * caller discards it (Sync reloads the saved state). With `dryRun` the call only runs that check (on
+ * the `state` given, which it changes: pass a copy) and neither posts nor saves, e.g. before an issue
+ * is created.
+ */
 export async function processDisruptionIssue(
   state: PlantState,
   issue: {
@@ -145,13 +238,20 @@ export async function processDisruptionIssue(
     labels?: string[];
     projectKey?: string;
     isDone?: boolean;
+    isDeleted?: boolean;
   },
   todayDate: string,
-  commentPoster: typeof postIssueComment = postIssueComment
-): Promise<{ handled: boolean; state: PlantState }> {
+  commentPoster: typeof postIssueComment = postIssueComment,
+  options: { logFailedAlerts?: boolean; dryRun?: boolean; action?: string; note?: string } = {}
+): Promise<{ handled: boolean; state: PlantState; commentWarnings: string[]; commentedIssueKeys: string[] }> {
   ensureShockBuckets(state);
+  const commentWarnings: string[] = [];
+  const note = options.note ?? 'No Jira comment was posted.';
+  // A dry run checks the size where the real call would save.
+  const persist = async (next: PlantState, action: string): Promise<void> =>
+    options.dryRun ? assertPlantStateFits(next, options.action ?? action, 0, note) : savePlantState(next);
 
-  if (issue.isDone) {
+  if (issue.isDone || issue.isDeleted) {
     const affectedLineIds: string[] = [];
     const clearedShocks: ShockEvent[] = [];
     for (const [lineId, byIssue] of Object.entries(state.issueShocksByLine!)) {
@@ -165,22 +265,26 @@ export async function processDisruptionIssue(
     }
 
     if (affectedLineIds.length === 0) {
-      return { handled: false, state };
+      return { handled: false, state, commentWarnings, commentedIssueKeys: [] };
     }
 
     const primaryLineId = affectedLineIds.includes(state.activeLineId)
       ? state.activeLineId
       : affectedLineIds[0]!;
     const line = state.lines.find((l) => l.id === primaryLineId) ?? state.lines[0]!;
+    // The recovered line is judged against its own PO, even when the dashboard shows another line.
+    const linePo = poForLine(state, line.id);
     const remainingShocks = state.shocksByLine[line.id] ?? [];
     const recoveredSim = simulateShift(line, remainingShocks);
     const recoveredPlan = rebalance(line, remainingShocks);
-    const recoveredRisk = assessPo(state.po, recoveredSim.outputPerHour, todayDate);
+    const recoveredRisk = assessPo(linePo, recoveredSim.outputPerHour, todayDate);
+    // The trigger log shows each event's PO risk after the LinePulse plan, matching alert events.
+    const recoveredPlanRisk = assessPo(linePo, recoveredPlan.after.sim.outputPerHour, todayDate);
 
     const recoveryParagraphs = buildRecoveryComment({
       issueKey: issue.key,
       lineName: line.name,
-      po: state.po,
+      po: linePo,
       clearedShocks,
       remainingShocks,
       currentOutputPerHour: recoveredSim.outputPerHour,
@@ -191,7 +295,7 @@ export async function processDisruptionIssue(
     const recoveryAdf = buildRecoveryAdf({
       issueKey: issue.key,
       lineName: line.name,
-      po: state.po,
+      po: linePo,
       clearedShocks,
       remainingShocks,
       currentOutputPerHour: recoveredSim.outputPerHour,
@@ -204,31 +308,64 @@ export async function processDisruptionIssue(
     const targetPoIssueKey = state.seeded?.poIssueKey ?? null;
     const recoverySig = `RECOVERED:${buildShockSignature(clearedShocks)}`;
     const nowMs = Date.now();
-
-    if (targetPoIssueKey && targetPoIssueKey !== issue.key) {
-      await commentPoster(targetPoIssueKey, recoveryParagraphs, recoveryAdf);
-      state.lastAlertHashes[targetPoIssueKey] = computeAlertHash(line, remainingShocks, state.po);
-      recordCommentCooldown(state, targetPoIssueKey, recoverySig, nowMs);
-      commentedKeys.push(targetPoIssueKey);
-    }
-    await commentPoster(issue.key, recoveryParagraphs, recoveryAdf);
-    delete state.lastAlertHashes[`issue:${issue.key}`];
-    recordCommentCooldown(state, issue.key, recoverySig, nowMs);
-    commentedKeys.push(issue.key);
-
-    state.recentEvents.unshift({
-      id: `${Date.now()}-${issue.key}-recovered`,
+    const poRecoveryTarget =
+      !issue.isDeleted && targetPoIssueKey && targetPoIssueKey !== issue.key ? targetPoIssueKey : null;
+    const recordPoRecovery = (target: PlantState, poIssueKey: string) => {
+      // The PO dedupe is per line: this line's next alert compares against its recovered state.
+      const poKey = poAlertKey(poIssueKey, line.id);
+      target.lastAlertHashes[poKey] = computeAlertHash(line, remainingShocks, linePo);
+      recordCommentCooldown(target, poKey, recoverySig, nowMs);
+    };
+    const buildRecoveryEvent = (commentedIssueKeys: string[]): TriggerEventRecord => ({
+      id: `${Date.now()}-${issue.key}-${issue.isDeleted ? 'removed' : 'recovered'}`,
       atIso: new Date().toISOString(),
       issueKey: issue.key,
-      summary: `[Recovered] ${issue.summary}`,
+      summary: summaryWithWarnings(
+        issue.isDeleted
+          ? `[Removed] ${issue.key} no longer exists in Jira; its station hold was cleared`
+          : `[Recovered] ${issue.summary}`,
+        commentWarnings
+      ),
       lineId: line.id,
       shocksApplied: remainingShocks,
-      poRiskStatus: recoveredRisk.status,
-      commentedIssueKeys: commentedKeys,
+      poRiskStatus: recoveredPlanRisk.status,
+      commentedIssueKeys,
     });
 
+    delete state.lastAlertHashes[`issue:${issue.key}`];
+    assertFitsAfterPosts(
+      state,
+      buildRecoveryEvent([...(poRecoveryTarget ? [poRecoveryTarget] : []), ...(issue.isDeleted ? [] : [issue.key])]),
+      (target) => {
+        if (poRecoveryTarget) recordPoRecovery(target, poRecoveryTarget);
+        if (!issue.isDeleted) recordCommentCooldown(target, issue.key, recoverySig, nowMs);
+      },
+      options.action ?? `The LinePulse recovery of ${issue.key}`,
+      note
+    );
+    if (options.dryRun) {
+      return { handled: true, state, commentWarnings, commentedIssueKeys: [] };
+    }
+
+    if (
+      poRecoveryTarget &&
+      (await tryPostComment(commentPoster, poRecoveryTarget, recoveryParagraphs, recoveryAdf, commentWarnings))
+    ) {
+      recordPoRecovery(state, poRecoveryTarget);
+      commentedKeys.push(poRecoveryTarget);
+    }
+    if (
+      !issue.isDeleted &&
+      (await tryPostComment(commentPoster, issue.key, recoveryParagraphs, recoveryAdf, commentWarnings))
+    ) {
+      recordCommentCooldown(state, issue.key, recoverySig, nowMs);
+      commentedKeys.push(issue.key);
+    }
+
+    state.recentEvents.unshift(buildRecoveryEvent(commentedKeys));
+
     await savePlantState(state);
-    return { handled: true, state };
+    return { handled: true, state, commentWarnings, commentedIssueKeys: commentedKeys };
   }
 
   const parsed = parseJiraIssueToShocks(
@@ -247,9 +384,9 @@ export async function processDisruptionIssue(
       }
     }
     if (removedAny) {
-      await savePlantState(state);
+      await persist(state, `The LinePulse update of ${issue.key}`);
     }
-    return { handled: false, state };
+    return { handled: false, state, commentWarnings, commentedIssueKeys: [] };
   }
 
   if (issue.projectKey && !state.selectedProjectKey) {
@@ -257,6 +394,14 @@ export async function processDisruptionIssue(
   }
 
   const line = state.lines.find((l) => l.id === parsed.lineId) ?? state.lines[0]!;
+  // The issue's own shocks as tracked before this update (on its line, else on the line it moves
+  // from), for the legacy-hash check below.
+  const previousLineId = state.issueShocksByLine![line.id]?.[issue.key]
+    ? line.id
+    : Object.keys(state.issueShocksByLine!).find((id) => state.issueShocksByLine![id]?.[issue.key]);
+  const previousIssueHash = previousLineId
+    ? computeIssueShockHash(previousLineId, state.issueShocksByLine![previousLineId]![issue.key]!)
+    : undefined;
   for (const [otherLineId, byIssue] of Object.entries(state.issueShocksByLine!)) {
     if (otherLineId !== line.id && byIssue[issue.key]) {
       delete byIssue[issue.key];
@@ -280,24 +425,46 @@ export async function processDisruptionIssue(
 
   lineIssueBuckets[issue.key] = parsed.shocks;
   const updatedShocks = recomputeLineShocks(state, line.id);
-  state.activeLineId = line.id;
+  // The issue's line becomes active with its own PO (the PO of the line it leaves is remembered).
+  setActiveLine(state, line.id);
+  const linePo = poForLine(state, line.id);
 
-  const hash = computeAlertHash(line, updatedShocks, state.po);
+  // The PO dedupe covers the whole line (assignments + all line shocks + PO), kept per line so open
+  // disruptions on two lines do not re-alert the PO on every Sync; the issue's own comment is
+  // deduped on its own shocks, so a change elsewhere on the line does not re-alert this issue.
+  const hash = computeAlertHash(line, updatedShocks, linePo);
   const shockSignature = buildShockSignature(updatedShocks);
+  const issueHash = computeIssueShockHash(line.id, parsed.shocks);
+  const issueShockSignature = buildShockSignature(parsed.shocks);
   const nowMs = Date.now();
   const targetPoIssueKey = state.seeded?.poIssueKey ?? null;
+  const poDedupeKey = targetPoIssueKey ? poAlertKey(targetPoIssueKey, line.id) : null;
   const issueDedupeKey = `issue:${issue.key}`;
-  const poAlreadyAlerted = targetPoIssueKey
-    ? state.lastAlertHashes[targetPoIssueKey] === hash ||
-      isWithinCommentCooldown(state, targetPoIssueKey, shockSignature, nowMs)
-    : true;
+  const poAlreadyAlerted =
+    targetPoIssueKey && poDedupeKey
+      ? readPoAlertHash(state, targetPoIssueKey, line.id, hash) === hash ||
+        isWithinCommentCooldown(state, poDedupeKey, shockSignature, nowMs)
+      : true;
+  // A stored hash without the "own:" prefix was written by the earlier line-wide dedupe when this
+  // issue was alerted. It still counts as alerted only when the issue's own shocks are unchanged
+  // since (its tracked shocks before this update): then the per-issue hash is adopted; otherwise it
+  // is dropped and the issue is alerted again.
+  const storedIssueHash = state.lastAlertHashes[issueDedupeKey];
+  const legacyIssueHash = storedIssueHash !== undefined && !storedIssueHash.startsWith('own:');
+  const legacyStillAlerted = legacyIssueHash && previousIssueHash === issueHash;
+  if (legacyStillAlerted) {
+    state.lastAlertHashes[issueDedupeKey] = issueHash;
+  } else if (legacyIssueHash) {
+    delete state.lastAlertHashes[issueDedupeKey];
+  }
   const issueAlreadyAlerted =
-    state.lastAlertHashes[issueDedupeKey] === hash ||
-    isWithinCommentCooldown(state, issue.key, shockSignature, nowMs);
+    legacyStillAlerted ||
+    storedIssueHash === issueHash ||
+    isWithinCommentCooldown(state, issue.key, issueShockSignature, nowMs);
 
   if (issueAlreadyAlerted && poAlreadyAlerted) {
-    await savePlantState(state);
-    return { handled: false, state };
+    await persist(state, `The LinePulse update of ${issue.key}`);
+    return { handled: false, state, commentWarnings, commentedIssueKeys: [] };
   }
 
   const plan = rebalance(line, updatedShocks);
@@ -305,12 +472,12 @@ export async function processDisruptionIssue(
   const beforeEcon = computeShiftEconomics(line, plan.before.sim, present, state.payroll);
   const afterEcon = computeShiftEconomics(plan.after.line, plan.after.sim, present, state.payroll);
   const diff = compareEconomics(beforeEcon, afterEcon);
-  const afterRisk = assessPo(state.po, plan.after.sim.outputPerHour, todayDate);
+  const afterRisk = assessPo(linePo, plan.after.sim.outputPerHour, todayDate);
 
   const alertParams = {
     triggerIssueKey: issue.key,
     lineName: line.name,
-    po: state.po,
+    po: linePo,
     shocks: updatedShocks,
     plan,
     todayDate,
@@ -323,42 +490,81 @@ export async function processDisruptionIssue(
   const commentParagraphs = buildRiskAlertComment(alertParams);
   const alertAdf = buildRiskAlertAdf(alertParams);
 
-  const commentedKeys: string[] = [];
-  if (targetPoIssueKey && targetPoIssueKey !== issue.key && !poAlreadyAlerted) {
-    await commentPoster(targetPoIssueKey, commentParagraphs, alertAdf);
-    state.lastAlertHashes[targetPoIssueKey] = hash;
-    recordCommentCooldown(state, targetPoIssueKey, shockSignature, nowMs);
-    commentedKeys.push(targetPoIssueKey);
-  }
-  if (!issueAlreadyAlerted) {
-    await commentPoster(issue.key, commentParagraphs, alertAdf);
-    state.lastAlertHashes[issueDedupeKey] = hash;
-    recordCommentCooldown(state, issue.key, shockSignature, nowMs);
-    commentedKeys.push(issue.key);
-  }
-
+  const poTarget =
+    targetPoIssueKey && poDedupeKey && targetPoIssueKey !== issue.key && !poAlreadyAlerted
+      ? { issueKey: targetPoIssueKey, dedupeKey: poDedupeKey }
+      : null;
+  const recordPoAlert = (target: PlantState, dedupeKey: string) => {
+    target.lastAlertHashes[dedupeKey] = hash;
+    recordCommentCooldown(target, dedupeKey, shockSignature, nowMs);
+  };
+  const recordIssueAlert = (target: PlantState) => {
+    target.lastAlertHashes[issueDedupeKey] = issueHash;
+    recordCommentCooldown(target, issue.key, issueShockSignature, nowMs);
+  };
   const deptBadge =
     parsed.departments && parsed.departments.length > 0
       ? parsed.departments.map((d) => `${d.departmentLabel} · ${d.slaMinutes}m SLA`).join(' + ')
       : undefined;
-
-  state.recentEvents.unshift({
+  const buildAlertEvent = (commentedIssueKeys: string[]): TriggerEventRecord => ({
     id: `${Date.now()}-${issue.key}`,
     atIso: new Date().toISOString(),
     issueKey: issue.key,
-    summary: issue.summary,
+    summary: summaryWithWarnings(issue.summary, commentWarnings),
     lineId: line.id,
     shocksApplied: updatedShocks,
     poRiskStatus: afterRisk.status,
-    commentedIssueKeys: commentedKeys,
+    commentedIssueKeys,
     ...(deptBadge ? { departmentBadge: deptBadge } : {}),
   });
 
+  assertFitsAfterPosts(
+    state,
+    buildAlertEvent([...(poTarget ? [poTarget.issueKey] : []), ...(issueAlreadyAlerted ? [] : [issue.key])]),
+    (target) => {
+      if (poTarget) recordPoAlert(target, poTarget.dedupeKey);
+      if (!issueAlreadyAlerted) recordIssueAlert(target);
+    },
+    options.action ?? `The LinePulse alert for ${issue.key}`,
+    note
+  );
+  if (options.dryRun) {
+    return { handled: true, state, commentWarnings, commentedIssueKeys: [] };
+  }
+
+  const commentedKeys: string[] = [];
+  if (
+    poTarget &&
+    (await tryPostComment(commentPoster, poTarget.issueKey, commentParagraphs, alertAdf, commentWarnings))
+  ) {
+    recordPoAlert(state, poTarget.dedupeKey);
+    commentedKeys.push(poTarget.issueKey);
+  }
+  if (
+    !issueAlreadyAlerted &&
+    (await tryPostComment(commentPoster, issue.key, commentParagraphs, alertAdf, commentWarnings))
+  ) {
+    recordIssueAlert(state);
+    commentedKeys.push(issue.key);
+  }
+
+  // When every attempted post failed, nothing reached Jira: the shocks are saved and the caller shows
+  // the warning, but no alert is logged (a retry on each Sync would otherwise flood the trigger log),
+  // except for the Jira trigger (`logFailedAlerts`), whose warning has no other place to show.
+  const allPostsFailed = commentedKeys.length === 0 && commentWarnings.length > 0;
+  if (!allPostsFailed || options.logFailedAlerts) {
+    state.recentEvents.unshift(buildAlertEvent(commentedKeys));
+  }
+
   await savePlantState(state);
-  return { handled: true, state };
+  return { handled: true, state, commentWarnings, commentedIssueKeys: commentedKeys };
 }
 
-/** Forge trigger entrypoint for avi:jira:created:issue, updated:issue, and assigned:issue. */
+/**
+ * Forge trigger entrypoint for avi:jira:created:issue and avi:jira:updated:issue (assigning an issue
+ * also sends updated:issue). The issue is always fetched as the app so the description and labels are
+ * parsed too; the event payload is the fallback when the fetch fails.
+ */
 export async function handleJiraIssueTrigger(event: JiraIssueEventPayload): Promise<void> {
   if (event.selfGenerated) {
     return;
@@ -374,33 +580,54 @@ export async function handleJiraIssueTrigger(event: JiraIssueEventPayload): Prom
   let projectKey = event.issue?.fields?.project?.key;
   let statusObj = event.issue?.fields?.status;
 
-  if (!summary) {
+  try {
     const fetched = await getJiraIssueAsApp(issueKey);
-    summary = fetched.fields.summary;
-    description = description ?? fetched.fields.description;
-    labels = labels ?? fetched.fields.labels;
-    statusObj = statusObj ?? fetched.fields.status;
+    summary = fetched.fields.summary || summary;
+    description = fetched.fields.description ?? description;
+    labels = fetched.fields.labels ?? labels;
+    statusObj = fetched.fields.status ?? statusObj;
+    projectKey = fetched.fields.project?.key ?? projectKey;
+  } catch (err) {
+    // Keep the event payload's fields when the issue cannot be fetched (logged for `forge logs`).
+    logJiraFailure(`trigger could not fetch ${issueKey} as the app; using the event payload`, err);
   }
   if (!summary) {
     return;
   }
 
-  const isDone =
-    statusObj?.statusCategory?.key === 'done' || statusObj?.name?.toLowerCase() === 'done';
+  const isDone = isIssueStatusDone(statusObj);
   const state = await loadPlantState();
   const todayDate = new Date().toISOString().slice(0, 10);
 
-  await processDisruptionIssue(
-    state,
-    {
-      key: issueKey,
-      summary,
-      description,
-      labels,
-      projectKey,
-      isDone,
-    },
-    todayDate,
-    postIssueCommentAsApp
-  );
+  // Comments are best-effort here too: a deleted PO issue or a missing permission no longer fails the
+  // trigger. Nobody sees this call's warnings on screen, so each goes to the Forge log, and an alert
+  // whose every post failed is still logged in the trigger log with its warning.
+  let result: Awaited<ReturnType<typeof processDisruptionIssue>>;
+  try {
+    result = await processDisruptionIssue(
+      state,
+      {
+        key: issueKey,
+        summary,
+        description,
+        labels,
+        projectKey,
+        isDone,
+      },
+      todayDate,
+      postIssueCommentAsApp,
+      { logFailedAlerts: true }
+    );
+  } catch (err) {
+    // A state that would pass the KVS value limit is refused before any comment is posted; the
+    // stored state is unchanged and the refusal goes to the Forge log (the trigger log cannot hold it).
+    if (err instanceof PlantStateTooLargeError) {
+      logError(`trigger for ${issueKey}: ${err.message}`);
+      return;
+    }
+    throw err;
+  }
+  for (const warning of result.commentWarnings) {
+    logWarning(`trigger for ${issueKey}: ${warning}`);
+  }
 }

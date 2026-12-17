@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import InfoTip from './InfoTip';
 
 function buildLayout(operations) {
@@ -66,6 +66,16 @@ export default function DagFlowGraph({
 }) {
   const [mode, setMode] = useState('after');
   const [selectedOpId, setSelectedOpId] = useState(null);
+  const prevLineRef = useRef(activeLine.id);
+
+  // Same as ULineLayout: a new line starts on the Rebalanced tier with no stale selection.
+  useEffect(() => {
+    if (prevLineRef.current !== activeLine.id) {
+      setMode('after');
+      setSelectedOpId(null);
+      prevLineRef.current = activeLine.id;
+    }
+  }, [activeLine.id]);
 
   const operations = activeLine.style.operations;
   const layout = useMemo(() => buildLayout(operations), [operations]);
@@ -100,12 +110,19 @@ export default function DagFlowGraph({
           ? supervisorPlan.line
           : plan.after.line;
   const bottleneckId = simData.bottleneckOperationId;
+  // The Baseline tier is the raw line, which still lists absent operators: show them as absent, never as staff.
+  const absentSet = useMemo(
+    () => new Set(shocks.filter((s) => s.type === 'ABSENT').map((s) => s.operatorId)),
+    [shocks]
+  );
 
   const capMap = useMemo(() => {
     const targetRate = simData.outputPerHour;
     const byOp = {};
     for (const op of operations) {
-      const stations = lineView.assignments.filter((a) => a.operationId === op.id);
+      const opAssignments = lineView.assignments.filter((a) => a.operationId === op.id);
+      const stations = opAssignments.filter((a) => !absentSet.has(a.operatorId));
+      const absentAssignments = opAssignments.filter((a) => absentSet.has(a.operatorId));
       const simStations = simData.stations.filter((s) => s.operationId === op.id);
       const waitMin =
         simStations.reduce((acc, s) => acc + s.starvedSec + s.blockedSec, 0) / 60;
@@ -121,6 +138,7 @@ export default function DagFlowGraph({
       byOp[op.id] = {
         stationsCount: effStations,
         assignments: stations,
+        absentAssignments,
         rate: theoreticalRate,
         waitMin,
         maxQueue: opSim ? opSim.maxQueue : 0,
@@ -132,7 +150,7 @@ export default function DagFlowGraph({
       };
     }
     return byOp;
-  }, [operations, lineView, simData, capObjMap, bottleneckId]);
+  }, [operations, lineView, simData, capObjMap, bottleneckId, absentSet]);
 
   const activeNodeId =
     selectedOpId && operations.some((o) => o.id === selectedOpId) ? selectedOpId : bottleneckId;
@@ -347,6 +365,16 @@ export default function DagFlowGraph({
                       : `${name} @ ${a.machineId}`;
                   })
                   .join(', ')}{' '}
+            {selectedStats.absentAssignments.length > 0 && (
+              <>
+                · Absent:{' '}
+                {Array.from(
+                  new Set(
+                    selectedStats.absentAssignments.map((a) => opNamesById.get(a.operatorId) || a.operatorId)
+                  )
+                ).join(', ')}{' '}
+              </>
+            )}
             · Wait: {selectedStats.waitMin.toFixed(1)} min · Max WIP Queue: {selectedStats.maxQueue}
           </div>
         </div>

@@ -116,26 +116,69 @@ export function mapMachineCodeToType(rawCode: string): {
   return { machineType: 'SNLS', machineCode: clean };
 }
 
+export interface GsdPasteParseResult {
+  operations: CustomOperationInput[];
+  /** 1-based line numbers of data rows that could not be read as an operation (blank lines, `#` comments, headers and TOTAL rows are not counted). */
+  skippedLines: number[];
+}
+
+/** Reads an SMV cell, accepting a comma decimal ("0,24" → 0.24). Returns NaN unless it is a positive number. */
+function parseSmvCell(raw: string): number {
+  const clean = (raw ?? '').trim();
+  const smv = Number(/^\d*,\d+$/.test(clean) ? clean.replace(',', '.') : clean);
+  return clean && Number.isFinite(smv) && smv > 0 ? smv : Number.NaN;
+}
+
+/** Splits one pasted row without trimming the line first, so a blank leading SQ cell keeps its column. */
+function splitPasteRow(line: string): string[] {
+  const delim = line.includes('\t') ? '\t' : line.includes('|') ? '|' : ',';
+  return line.split(delim).map((c) => c.trim().replace(/^["']|["']$/g, ''));
+}
+
+/** Column-title and TOTAL / SUB TOTAL / GRAND TOTAL rows: ignored, not reported as skipped. */
+function isHeaderOrTotalRow(cols: string[]): boolean {
+  const first = cols.find((c) => c.length > 0) ?? '';
+  if (/^(sq|(sub|grand)?[\s.-]*totals?)(?![a-z])/i.test(first)) {
+    return true;
+  }
+  return cols.some((c) => /^smv(?![a-z])/i.test(c)) && !cols.some((c) => Number.isFinite(parseSmvCell(c)));
+}
+
 /**
- * Parses tab-separated (Excel copy-paste), CSV, or pipe-delimited GSD rows:
+ * Parses tab-separated (Excel copy-paste), CSV, or pipe-delimited GSD rows and reports the rows it skipped:
  * supports 8+ full GSD columns (`SQ, DES_NO, Operation, SPCM, M/C, Bight, Attachment, SMV[, Remarks]`),
  * 5 columns (`SQ, Operation, M/C, SMV, Attachment`),
  * 4 columns (`SQ, Operation, M/C, SMV`), and 3 columns (`Operation, M/C, SMV`).
+ * A full-GSD-shaped row whose SMV (column 8) is blank, zero or not a number is skipped, never re-read as a 4-column row.
+ * In a full GSD sheet, a row of 5–7 cells (trailing blanks dropped by the source) is read as a full row with the
+ * missing cells blank, so a row with no SMV is skipped rather than re-read as `SQ, Operation, M/C, SMV`.
  */
-export function parseGsdPasteText(rawText: string): CustomOperationInput[] {
-  const lines = (rawText ?? '')
-    .split(/\r?\n/)
-    .map((l) => l.trim())
-    .filter((l) => l.length > 0 && !l.startsWith('#'));
+export function parseGsdPasteRows(rawText: string): GsdPasteParseResult {
+  const lines = (rawText ?? '').split(/\r?\n/);
+  const isDataLine = (line: string) => {
+    const t = line.trim();
+    return t.length > 0 && !t.startsWith('#');
+  };
+  // A paste is a full GSD sheet when some row (header included) has 8+ columns with content past column 6;
+  // narrower rows padded with empty cells keep their 3–6 column reading.
+  const isFullGsdSheet = lines.some((line) => {
+    if (!isDataLine(line)) return false;
+    const cols = splitPasteRow(line);
+    return cols.length >= 8 && cols.slice(6).some((c) => c.length > 0);
+  });
 
   const parsed: CustomOperationInput[] = [];
-  for (const line of lines) {
-    const delim = line.includes('\t') ? '\t' : line.includes('|') ? '|' : ',';
-    const cols = line.split(delim).map((c) => c.trim().replace(/^["']|["']$/g, ''));
-    if (cols.length < 3) {
+  const skippedLines: number[] = [];
+  for (const [lineIdx, line] of lines.entries()) {
+    if (!isDataLine(line)) {
       continue;
     }
-    if (/^(sq|total)/i.test(cols[0] ?? '')) {
+    const cols = splitPasteRow(line);
+    if (isHeaderOrTotalRow(cols)) {
+      continue;
+    }
+    if (cols.length < 3) {
+      skippedLines.push(lineIdx + 1);
       continue;
     }
 
@@ -150,7 +193,8 @@ export function parseGsdPasteText(rawText: string): CustomOperationInput[] {
     let smvRaw = '';
 
     // Full 8+ column GSD table: SQ, DES.NO, OPERATION, SPCM, M/C, BIGHT, ATTACHMENT(S), SMV[, CALC, ACT, CAP, REMARKS]
-    if (cols.length >= 8 && Number.isFinite(Number(cols[7])) && Number(cols[7]) > 0) {
+    // (a 5–7 cell row of such a sheet reads its missing cells as blank).
+    if (isFullGsdSheet && cols.length >= 5) {
       if (/^\d+$/.test(cols[0]!)) seqNo = Number(cols[0]);
       desNo = cols[1] || undefined;
       name = cols[2] ?? '';
@@ -159,8 +203,8 @@ export function parseGsdPasteText(rawText: string): CustomOperationInput[] {
       bight = cols[5] || undefined;
       attachment = cols[6] || undefined;
       smvRaw = cols[7] ?? '';
-      const lastCol = cols[cols.length - 1] ?? '';
-      if (cols.length >= 9 && lastCol && !Number.isFinite(Number(lastCol))) {
+      const lastCol = [...cols.slice(8)].reverse().find((c) => c.length > 0) ?? '';
+      if (lastCol && !Number.isFinite(Number(lastCol))) {
         stitchNote = lastCol;
       }
     } else if (cols.length >= 4 && /^\d+$/.test(cols[0]!)) {
@@ -170,7 +214,7 @@ export function parseGsdPasteText(rawText: string): CustomOperationInput[] {
       smvRaw = cols[3] ?? '';
       attachment = cols[4] || undefined;
       stitchNote = cols[5] || undefined;
-    } else if (cols.length >= 4 && Number.isFinite(Number(cols[3])) && Number(cols[3]) > 0) {
+    } else if (cols.length >= 4 && Number.isFinite(parseSmvCell(cols[3]!))) {
       name = cols[1] ?? '';
       machineCode = cols[2] ?? '';
       smvRaw = cols[3] ?? '';
@@ -183,8 +227,9 @@ export function parseGsdPasteText(rawText: string): CustomOperationInput[] {
       attachment = cols[3] || undefined;
     }
 
-    const smvMin = Number(smvRaw);
-    if (!name || !Number.isFinite(smvMin) || smvMin <= 0) {
+    const smvMin = parseSmvCell(smvRaw);
+    if (!name || !Number.isFinite(smvMin)) {
+      skippedLines.push(lineIdx + 1);
       continue;
     }
     parsed.push({
@@ -200,12 +245,19 @@ export function parseGsdPasteText(rawText: string): CustomOperationInput[] {
     });
   }
 
-  if (parsed.length < 2) {
+  return { operations: parsed, skippedLines };
+}
+
+/** Parses pasted GSD rows (see `parseGsdPasteRows`) and throws unless at least 2 operations were read. */
+export function parseGsdPasteText(rawText: string): CustomOperationInput[] {
+  const { operations, skippedLines } = parseGsdPasteRows(rawText);
+  if (operations.length < 2) {
+    const skippedNote = skippedLines.length > 0 ? ` Skipped rows: line ${skippedLines.join(', ')}.` : '';
     throw new DomainError(
-      'Paste at least 2 valid GSD rows in the format "SQ, Operation, M/C, SMV" or "Operation, M/C, SMV".'
+      `Paste at least 2 valid GSD rows in the format "SQ, Operation, M/C, SMV" or "Operation, M/C, SMV".${skippedNote}`
     );
   }
-  return parsed;
+  return operations;
 }
 
 function buildSlug(raw: string): string {

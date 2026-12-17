@@ -278,6 +278,7 @@ export function rebalance(
   for (const a of assignments) {
     if (!effective.presentOperatorIds.has(a.operatorId)) {
       const opName = opById.get(a.operationId)?.name ?? a.operationId;
+      const absentLabel = operatorById.get(a.operatorId)?.name ?? a.operatorId;
       moves.push({
         kind: 'REMOVE_ABSENT',
         operatorId: a.operatorId,
@@ -285,7 +286,7 @@ export function rebalance(
         toOperationId: null,
         fromMachineId: a.machineId,
         toMachineId: null,
-        reason: `${a.operatorId} is absent; unassigned from ${opName} and freed ${a.machineId}.`,
+        reason: `${absentLabel} is absent; unassigned from ${opName} and freed ${a.machineId}.`,
       });
     } else {
       remainingAfterAbsent.push(a);
@@ -307,6 +308,7 @@ export function rebalance(
     const downSec = downSecondsInShift(effective.downWindows.get(a.machineId));
     if (downSec >= shiftSec) {
       const operation = opById.get(a.operationId)!;
+      const swapLabel = operatorById.get(a.operatorId)?.name ?? a.operatorId;
       const usedMachineIds = new Set(machineOwners.keys());
       let replacementId = findLowestFreeMachine(
         line,
@@ -352,7 +354,7 @@ export function rebalance(
           fromMachineId: a.machineId,
           toMachineId: replacementId,
           ...(a.share !== undefined ? { share: a.share } : {}),
-          reason: `${a.machineId} is down for the full shift; swapped ${a.operatorId} on ${operation.name} to free ${operation.machineType} machine ${replacementId}.`,
+          reason: `${a.machineId} is down for the full shift; moved ${swapLabel} with ${operation.name} to available ${operation.machineType} machine ${replacementId}.`,
         });
       } else {
         moves.push({
@@ -362,7 +364,7 @@ export function rebalance(
           toOperationId: null,
           fromMachineId: a.machineId,
           toMachineId: null,
-          reason: `${a.machineId} is down for the full shift and no free ${operation.machineType} machine is available; unassigned ${a.operatorId} from ${operation.name}.`,
+          reason: `${a.machineId} is down for the full shift and no free ${operation.machineType} machine is available; unassigned ${swapLabel} from ${operation.name}.`,
         });
       }
     } else {

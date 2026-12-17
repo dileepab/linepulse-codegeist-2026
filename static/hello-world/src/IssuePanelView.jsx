@@ -43,6 +43,10 @@ export default function IssuePanelView({
   const currency = data.currency || 'USD';
   const fx = data.payroll?.fxLkrPerUsd || 305;
   const extraRevenueLkr = Number(ctx.extraRevenueUsd || 0) * fx;
+  const opNameById = new Map((data.activeLine?.style?.operations || []).map((o) => [o.id, o.name]));
+  const opLabel = (id) => (id ? opNameById.get(id) || id : '—');
+  const isDone = Boolean(ctx.isDone);
+  const doneTitle = isDone ? `${issueKey} is Done: its station hold is already cleared.` : undefined;
 
   return (
     <div className="lp-shell lp-issue-shell">
@@ -52,7 +56,8 @@ export default function IssuePanelView({
           <div>
             <strong>LinePulse Issue Twin</strong> · <code>{issueKey}</code>{' '}
             {ctx.isPoIssue && <span className="lp-badge lp-badge-blue">Export PO</span>}
-            {ctx.isDisruption && <span className="lp-badge lp-badge-red">Floor Shock</span>}
+            {ctx.isDisruption && !isDone && <span className="lp-badge lp-badge-red">Floor Shock</span>}
+            {isDone && <span className="lp-badge lp-badge-green">Resolved</span>}
             <div className="lp-kpi-sub" style={{ marginTop: '2px' }}>
               {ctx.lineName} ({data.activeLine.id.startsWith('line-custom-') ? 'custom GSD' : data.activeLine.dataSource} data)
             </div>
@@ -97,9 +102,18 @@ export default function IssuePanelView({
       </div>
 
       {error && <div className="lp-error">{error}</div>}
+      {isDone && (
+        <div className="lp-card" role="status" style={{ marginBottom: '10px' }}>
+          <strong>Resolved — station hold cleared.</strong>{' '}
+          <span className="lp-kpi-sub">
+            {issueKey} is {ctx.statusName || 'Done'}, so LinePulse removed its shocks from {ctx.lineName}. The figures
+            below show the line without them; reopen the issue to analyze it again.
+          </span>
+        </div>
+      )}
       {actionNotice && (
         <div
-          className="lp-badge lp-badge-green"
+          className={`lp-badge ${actionNotice.includes('Warning:') ? 'lp-badge-amber' : 'lp-badge-green'}`}
           style={{ display: 'block', padding: '8px 12px', marginBottom: '10px', textTransform: 'none' }}
         >
           {actionNotice}
@@ -143,7 +157,7 @@ export default function IssuePanelView({
             {ctx.beforeWaitPct.toFixed(1)}% → {ctx.afterWaitPct.toFixed(1)}%
           </div>
           <div className="lp-kpi-sub">
-            <code>{ctx.beforeBottleneck}</code> → <code>{ctx.afterBottleneck}</code>
+            Bottleneck: {opLabel(ctx.beforeBottleneck)} → {opLabel(ctx.afterBottleneck)}
           </div>
         </div>
 
@@ -169,7 +183,8 @@ export default function IssuePanelView({
             <button
               type="button"
               className="lp-btn lp-btn-primary"
-              disabled={busy}
+              disabled={busy || isDone}
+              title={doneTitle}
               onClick={() => onPostPlan(issueKey)}
             >
               Analyze &amp; Post Plan
@@ -177,7 +192,8 @@ export default function IssuePanelView({
             <button
               type="button"
               className="lp-btn lp-btn-success"
-              disabled={busy || ctx.moves.length === 0}
+              disabled={busy || isDone || ctx.moves.length === 0}
+              title={doneTitle}
               onClick={() => onApplyRebalance(issueKey, ctx.lineId)}
             >
               Apply Rebalance

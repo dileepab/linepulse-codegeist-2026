@@ -1,15 +1,12 @@
 import Resolver from '@forge/resolver';
 import {
-  DEMO_SHOCKS,
-  GSD_DEMO_SHOCKS_BY_LINE,
   addSpareMachineToLine,
   buildCustomGsdLine,
   computeGsdMetrics,
-  createDemoPo,
-  createLineDemoPo,
   isSupportedCurrency,
   parseGsdPasteText,
   removeSpareMachineFromLine,
+  sampleShocksForLine,
   type CustomOperationInput,
   type Currency,
   type MachineType,
@@ -22,6 +19,7 @@ import {
   buildHandoverBriefData,
   commitLineRebalance,
   evaluateScenario,
+  isLinePulsePoIssue,
   mergeShockLists,
   postHandoverComment,
   rovoApplyRebalance,
@@ -30,21 +28,40 @@ import {
   rovoPostIssuePlan,
   rovoSimulateShock,
   todayUtcDate,
+  trackOpenIssueShocks,
 } from './forge/agentActions';
 import { resetEnterpriseDemo, seedEnterpriseDemo } from './forge/demoSeeder';
 import { handleJiraIssueTrigger, processDisruptionIssue, type JiraIssueEventPayload } from './forge/eventTriggers';
-import { createJiraIssue, getJiraIssue, listJiraProjects, searchOpenProjectIssues } from './forge/jiraContext';
+import {
+  createJiraIssue,
+  getJiraIssue,
+  isIssueStatusDone,
+  jiraErrorStatus,
+  listJiraProjects,
+  resolveStandardIssueTypeId,
+  searchOpenProjectIssues,
+} from './forge/jiraContext';
 import { extractAdfText, parseJiraIssueToShocks } from './forge/shockParser';
 import {
+  PlantStateTooLargeError,
+  assertValidCutoffDate,
   ensureShockBuckets,
   loadPlantState,
   recomputeLineShocks,
   savePlantState,
+  setActiveLine,
   shockKey,
+  withoutIssueShocks,
   type PlantState,
 } from './forge/storage';
 
 const resolver = new Resolver();
+
+/** " · Warning: …" suffix for an action notice when some Jira comments could not be posted. */
+function formatCommentWarnings(warnings: string[]): string {
+  const unique = Array.from(new Set(warnings));
+  return unique.length > 0 ? ` · Warning: ${unique.join('; ')}.` : '';
+}
 
 function extractSiteUrl(context: unknown): string | undefined {
   const raw = (context as { siteUrl?: unknown })?.siteUrl;
@@ -62,16 +79,22 @@ function buildDashboardPayload(
     todayDate: todayUtcDate(),
   });
 
+  const selectedProjectIssueTypeId = state.selectedProjectKey
+    ? state.issueTypeIdByProject?.[state.selectedProjectKey]
+    : undefined;
+
   return {
     ...(options.siteUrl ? { siteUrl: options.siteUrl } : {}),
     projects,
     selectedProjectKey: state.selectedProjectKey,
+    ...(selectedProjectIssueTypeId ? { selectedProjectIssueTypeId } : {}),
     activeLineId: evalResult.line.id,
     currency: state.currency,
     lines: state.lines.map((l) => ({ id: l.id, name: l.name, dataSource: l.dataSource })),
     activeLine: evalResult.line,
     shocks: evalResult.shocks,
-    po: state.po,
+    // The PO of the line shown (evaluateScenario uses poForLine), e.g. the issue's line in the issue panel.
+    po: evalResult.po,
     payroll: state.payroll,
     seeded: state.seeded,
     recentEvents: state.recentEvents,
@@ -103,20 +126,43 @@ function buildDashboardPayload(
     },
     gsdBaseline: computeGsdMetrics(evalResult.line, evalResult.effective.presentOperatorIds),
     gsdAfter: computeGsdMetrics(evalResult.plan.after.line, evalResult.effective.presentOperatorIds),
-    sampleShocks: GSD_DEMO_SHOCKS_BY_LINE[evalResult.line.id] ?? DEMO_SHOCKS,
+    sampleShocks: sampleShocksForLine(evalResult.line),
     handoverBrief: buildHandoverBriefData(state, { lineId: evalResult.line.id, currency: state.currency }),
   };
+}
+
+/**
+ * Looks up the selected project's standard issue type id once per project (for the UI's Machine QR
+ * create links) and caches it in plant state. Returns true when the cache changed; a failed lookup is
+ * ignored so the dashboard still loads without it.
+ */
+async function cacheSelectedProjectIssueTypeId(state: PlantState): Promise<boolean> {
+  const projectKey = state.selectedProjectKey;
+  if (!projectKey || state.issueTypeIdByProject?.[projectKey]) {
+    return false;
+  }
+  try {
+    const issueTypeId = await resolveStandardIssueTypeId(projectKey);
+    state.issueTypeIdByProject = { ...(state.issueTypeIdByProject ?? {}), [projectKey]: issueTypeId };
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 resolver.define('getDashboardState', async ({ context }) => {
   const state = await loadPlantState();
   const projects = await listJiraProjects();
   const contextProjectKey = (context as { extension?: { project?: { key?: string } } })?.extension?.project?.key;
+  let dirty = false;
   if (!state.selectedProjectKey && contextProjectKey) {
     state.selectedProjectKey = contextProjectKey;
-    await savePlantState(state);
+    dirty = true;
   } else if (!state.selectedProjectKey && projects[0]) {
     state.selectedProjectKey = projects[0].key;
+    dirty = true;
+  }
+  if ((await cacheSelectedProjectIssueTypeId(state)) || dirty) {
     await savePlantState(state);
   }
   return buildDashboardPayload(state, projects, { siteUrl: extractSiteUrl(context) });
@@ -125,6 +171,7 @@ resolver.define('getDashboardState', async ({ context }) => {
 resolver.define<{ projectKey: string }>('selectProject', async ({ payload, context }) => {
   const state = await loadPlantState();
   state.selectedProjectKey = payload.projectKey;
+  await cacheSelectedProjectIssueTypeId(state);
   await savePlantState(state);
   const projects = await listJiraProjects();
   return buildDashboardPayload(state, projects, { siteUrl: extractSiteUrl(context) });
@@ -134,27 +181,12 @@ resolver.define<{ lineId: string; withSampleShocks?: boolean }>('selectLine', as
   const state = await loadPlantState();
   const selectedLine = state.lines.find((l) => l.id === payload.lineId);
   if (selectedLine) {
-    state.activeLineId = payload.lineId;
-    if (!state.poCutoffCustom) {
-      if (selectedLine.id.startsWith('line-custom-')) {
-        state.po = {
-          id: `PO-${selectedLine.id.replace(/^line-custom-/, '').slice(0, 8).toUpperCase()}`,
-          styleId: selectedLine.style.styleId,
-          lineId: selectedLine.id,
-          quantity: 1500,
-          completedQty: 0,
-          cutoffDate: state.po.cutoffDate,
-        };
-      } else {
-        const nextPo =
-          createLineDemoPo(payload.lineId, state.po.cutoffDate) ??
-          { ...createDemoPo(todayUtcDate(), 3), cutoffDate: state.po.cutoffDate };
-        state.po = nextPo;
-      }
-    }
+    // A line switch moves to that line's own PO (the one it had when last active, typed quantity
+    // included); the vessel cutoff stays plant-wide. Re-selecting the active line keeps its PO.
+    setActiveLine(state, selectedLine.id);
     if (payload.withSampleShocks) {
       ensureShockBuckets(state);
-      const samples = GSD_DEMO_SHOCKS_BY_LINE[payload.lineId] ?? DEMO_SHOCKS;
+      const samples = sampleShocksForLine(selectedLine);
       state.manualShocksByLine![payload.lineId] = samples.map((s) => ({ ...s }));
       recomputeLineShocks(state, payload.lineId);
     }
@@ -187,6 +219,9 @@ resolver.define<{ projectKey: string; lineId?: string }>('seedDemoScenario', asy
 
 resolver.define('resetDemoScenario', async ({ context }) => {
   const state = await resetEnterpriseDemo(true);
+  if (await cacheSelectedProjectIssueTypeId(state)) {
+    await savePlantState(state);
+  }
   const projects = await listJiraProjects();
   return buildDashboardPayload(state, projects, { siteUrl: extractSiteUrl(context) });
 });
@@ -202,6 +237,9 @@ resolver.define<{
   poCutoffDate?: string;
 }>('createCustomStyle', async ({ payload }) => {
   const state = await loadPlantState();
+  if (payload.poCutoffDate) {
+    assertValidCutoffDate(payload.poCutoffDate, todayUtcDate());
+  }
   const operations =
     payload.operations && payload.operations.length > 0
       ? payload.operations
@@ -220,24 +258,56 @@ resolver.define<{
     spareMachines: payload.spareMachines,
   });
 
+  // Line names start with the style code ("GSD-POLO-01 — Export Polo ..."); a reused code would add a
+  // second line with the same label and the same operator / machine ids.
+  const styleCodeOf = (lineName: string) => (lineName.split(' — ')[0] ?? '').trim().toUpperCase();
+  const newStyleCode = styleCodeOf(customLine.name);
+  const sameCodeLine = state.lines.find((l) => styleCodeOf(l.name) === newStyleCode);
+  if (sameCodeLine) {
+    throw new Error(
+      `Style code "${newStyleCode}" already exists on ${sameCodeLine.name}. Enter a different style code.`
+    );
+  }
+
+  // Codes that differ only after the 12-character slug ("GSD-POLO-SHIRT-01" / "-02") share the line id
+  // and every "cus-<slug>-" operation / operator / machine id: suffix them all, and the PO id.
   const existingIds = new Set(state.lines.map((l) => l.id));
+  let idSuffix = '';
   if (existingIds.has(customLine.id)) {
     let suffix = 2;
     while (existingIds.has(`${customLine.id}-${suffix}`)) {
       suffix += 1;
     }
+    idSuffix = `-${suffix}`;
+    const fromPrefix = `cus-${customLine.id.replace(/^line-custom-/, '')}-`;
+    const toPrefix = `cus-${customLine.id.replace(/^line-custom-/, '')}${idSuffix}-`;
+    const reId = (id: string) => (id.startsWith(fromPrefix) ? `${toPrefix}${id.slice(fromPrefix.length)}` : id);
     customLine = {
       ...customLine,
-      id: `${customLine.id}-${suffix}`,
+      id: `${customLine.id}${idSuffix}`,
       style: {
         ...customLine.style,
-        styleId: `${customLine.style.styleId}-${suffix}`,
+        styleId: `${customLine.style.styleId}${idSuffix}`,
+        operations: customLine.style.operations.map((op) => ({
+          ...op,
+          id: reId(op.id),
+          predecessors: op.predecessors.map(reId),
+        })),
       },
+      operators: customLine.operators.map((o) => ({ ...o, id: reId(o.id) })),
+      machines: customLine.machines.map((m) => ({ ...m, id: reId(m.id) })),
+      assignments: customLine.assignments.map((a) => ({
+        ...a,
+        operatorId: reId(a.operatorId),
+        operationId: reId(a.operationId),
+        machineId: reId(a.machineId),
+      })),
     };
   }
 
   state.lines.push(customLine);
-  state.activeLineId = customLine.id;
+  // Remembers the PO of the line being left; the new line's PO is the one typed in the dialog (below).
+  setActiveLine(state, customLine.id);
   ensureShockBuckets(state);
 
   const validQty = Number(payload.poQuantity);
@@ -247,7 +317,7 @@ resolver.define<{
   }
   const cleanCode = (payload.styleCode ?? '').trim().toUpperCase().replace(/[^A-Z0-9-]/g, '');
   state.po = {
-    id: cleanCode ? `PO-${cleanCode.slice(0, 12)}` : `PO-CUSTOM-${customCount + 1}`,
+    id: cleanCode ? `PO-${cleanCode.slice(0, 12)}${idSuffix}` : `PO-CUSTOM-${customCount + 1}`,
     styleId: customLine.style.styleId,
     lineId: customLine.id,
     quantity: Number.isFinite(validQty) && validQty > 0 ? Math.round(validQty) : 1500,
@@ -379,6 +449,9 @@ resolver.define<{
   po?: Partial<ProductionOrder>;
 }>('runCustomSimulation', async ({ payload, context }) => {
   const state = await loadPlantState();
+  if (payload.po?.cutoffDate !== undefined) {
+    assertValidCutoffDate(payload.po.cutoffDate, todayUtcDate());
+  }
   const targetId = payload.lineId ?? state.activeLineId;
   const idx = state.lines.findIndex((l) => l.id === targetId);
   if (idx === -1) {
@@ -419,13 +492,14 @@ resolver.define<{
     state.manualShocksByLine![line.id] = payload.shocks.filter((s) => !coveredByIssues.has(shockKey(s)));
     recomputeLineShocks(state, line.id);
   }
+  // The PO edits below apply to this line's own PO, which stays this line's (lineId pinned).
+  setActiveLine(state, line.id);
   if (payload.po) {
     if (payload.po.cutoffDate && payload.po.cutoffDate !== state.po.cutoffDate) {
       state.poCutoffCustom = true;
     }
-    state.po = { ...state.po, ...payload.po };
+    state.po = { ...state.po, ...payload.po, lineId: line.id };
   }
-  state.activeLineId = line.id;
   await savePlantState(state);
 
   const projects = await listJiraProjects();
@@ -435,13 +509,28 @@ resolver.define<{
 resolver.define<{ issueKey?: string; lineId?: string }>('applyRebalance', async ({ payload, context }) => {
   const state = await loadPlantState();
   const contextIssueKey = (context as { extension?: { issue?: { key?: string } } })?.extension?.issue?.key;
+  const issueKey = payload?.issueKey ?? contextIssueKey;
+  // The issue panel previews an open disruption's shocks merged into its line even when the line does
+  // not track them (after Reset / re-seed, or a chip toggled off): track them first (no alert comment),
+  // so Apply commits the plan the panel showed.
+  const issueLineId = issueKey ? await trackOpenIssueShocks(state, issueKey, payload?.lineId) : undefined;
   const committed = await commitLineRebalance(state, {
-    lineId: payload?.lineId,
-    issueKey: payload?.issueKey ?? contextIssueKey,
+    lineId: payload?.lineId ?? issueLineId,
+    issueKey,
     reason: 'Applied by floor supervisor from LinePulse dashboard.',
   });
   const projects = await listJiraProjects();
-  return buildDashboardPayload(committed.state, projects);
+  const { plan, commentedIssueKeys, commentWarnings } = committed;
+  const postedTo =
+    commentedIssueKeys.length > 0
+      ? `plan posted to ${commentedIssueKeys.join(', ')}`
+      : commentWarnings.length > 0
+        ? 'plan not posted to Jira'
+        : 'no linked Jira issue to post the plan to';
+  return {
+    ...buildDashboardPayload(committed.state, projects),
+    actionNotice: `Applied ${plan.moves.length} move(s) on ${committed.line.name}: ${plan.before.sim.outputPerHour.toFixed(1)} → ${plan.after.sim.outputPerHour.toFixed(1)} pcs/h · ${postedTo}.${formatCommentWarnings(commentWarnings)}`,
+  };
 });
 
 resolver.define<{ issueKey?: string }>('getIssuePanelContext', async ({ payload, context }) => {
@@ -464,19 +553,26 @@ resolver.define<{ issueKey?: string }>('getIssuePanelContext', async ({ payload,
     state.lines,
     state.activeLineId
   );
-  const combinedShocks = mergeShockLists(state.shocksByLine[parsed.lineId] ?? [], parsed.shocks);
-  const preview = evaluateScenario(state, {
+  // A Done issue's shocks are cleared when it is resolved: preview the line without them, also before
+  // the Done trigger / Sync has cleared them (on a copy of the state, which is not saved).
+  const isDone = isIssueStatusDone(issue.fields.status);
+  const previewState = isDone ? withoutIssueShocks(state, issue.key) : state;
+  const lineShocks = previewState.shocksByLine[parsed.lineId] ?? [];
+  const combinedShocks = isDone ? lineShocks : mergeShockLists(lineShocks, parsed.shocks);
+  // The issue's line may not be the dashboard's active line: evaluateScenario judges it against that
+  // line's own PO (poForLine), which the panel shows too.
+  const preview = evaluateScenario(previewState, {
     lineId: parsed.lineId,
     shocks: combinedShocks,
     todayDate: todayUtcDate(),
   });
-  const dashboard = buildDashboardPayload(state, projects, {
+  const dashboard = buildDashboardPayload(previewState, projects, {
     lineId: parsed.lineId,
     shocks: combinedShocks,
     siteUrl,
   });
   const labels = issue.fields.labels ?? [];
-  const isPoIssue = labels.includes('linepulse-po') || issue.fields.summary.includes('[PO-');
+  const isPoIssue = isLinePulsePoIssue(state, issue);
 
   return {
     ...dashboard,
@@ -485,6 +581,7 @@ resolver.define<{ issueKey?: string }>('getIssuePanelContext', async ({ payload,
       summary: issue.fields.summary,
       labels,
       statusName: issue.fields.status?.name ?? 'Open',
+      isDone,
       isPoIssue,
       isDisruption: parsed.isDisruption,
       lineId: preview.line.id,
@@ -523,9 +620,13 @@ resolver.define<{ issueKey?: string }>('postIssuePlan', async ({ payload, contex
   const result = await rovoPostIssuePlan({ issueKey });
   const state = await loadPlantState();
   const projects = await listJiraProjects();
+  const posted =
+    result.commentedIssueKeys.length > 0
+      ? `Posted deterministic plan for ${issueKey} -> ${result.commentedIssueKeys.join(', ')}`
+      : `Analyzed ${issueKey}; the plan could not be posted to Jira`;
   return {
     ...buildDashboardPayload(state, projects),
-    actionNotice: `Posted deterministic plan for ${issueKey} -> ${result.commentedIssueKeys.join(', ')}`,
+    actionNotice: `${posted}${formatCommentWarnings(result.commentWarnings)}`,
   };
 });
 
@@ -567,7 +668,8 @@ resolver.define<{
   state.selectedProjectKey = projectKey;
 
   const line = state.lines.find((l) => l.id === (payload?.lineId ?? state.activeLineId)) ?? state.lines[0]!;
-  state.activeLineId = line.id;
+  // The call's line becomes active with its own PO, which the issue description links to.
+  setActiveLine(state, line.id);
 
   const targetMachine =
     line.machines.find((m) => m.id === payload?.machineId) ??
@@ -610,10 +712,27 @@ resolver.define<{
   const descriptionParagraphs = [
     `Shop-Floor Andon Call dispatched from ${line.name} to ${deptName} (${slaText}).`,
     `Workstation: ${targetMachine.id} (SQ ${sqNo} — ${targetOp.name}) | Linked Export PO: ${state.po.id}.`,
-    `Off-Standard Policy: Lost minutes beyond SLA are attributed to ${deptName} delay so operator efficiency and fair team bonus are protected.`,
+    `Off-Standard Policy: Lost minutes beyond SLA are attributed to ${deptName} as off-standard delay.`,
     ...(extraNote ? [extraNote] : []),
     'Mark this Jira issue Done once resolved on the floor to auto-clear the station hold in LinePulse.',
   ];
+  const floorCallIssue = {
+    summary,
+    description: descriptionParagraphs.join(' '),
+    labels,
+    projectKey,
+    isDone: false,
+  };
+
+  // A call the plant state could not hold is refused before its Jira issue is created: a dry run on a
+  // copy, under a placeholder key at least as long as the real one, checks the size the alert would save.
+  await processDisruptionIssue(
+    JSON.parse(JSON.stringify(state)) as PlantState,
+    { key: `${projectKey}-99999999`, ...floorCallIssue },
+    todayUtcDate(),
+    undefined,
+    { dryRun: true, action: 'This floor call', note: 'No Jira issue was created and no comment was posted.' }
+  );
 
   const created = await createJiraIssue({
     projectKey,
@@ -622,23 +741,12 @@ resolver.define<{
     labels,
   });
 
-  const processed = await processDisruptionIssue(
-    state,
-    {
-      key: created.key,
-      summary,
-      description: descriptionParagraphs.join(' '),
-      labels,
-      projectKey,
-      isDone: false,
-    },
-    todayUtcDate()
-  );
+  const processed = await processDisruptionIssue(state, { key: created.key, ...floorCallIssue }, todayUtcDate());
   state = processed.state;
 
   return {
     ...buildDashboardPayload(state, projects, { siteUrl: extractSiteUrl(context) }),
-    actionNotice: `Dispatched ${created.key} to ${deptName} (${slaText}) — off-standard delay attributed & U-line rebalance ready.`,
+    actionNotice: `Dispatched ${created.key} to ${deptName} (${slaText}) — off-standard delay attributed & U-line rebalance ready.${formatCommentWarnings(processed.commentWarnings)}`,
   };
 });
 
@@ -652,19 +760,44 @@ resolver.define<{ projectKey?: string }>('syncJiraIssues', async ({ payload, con
   const issues = await searchOpenProjectIssues(projectKey);
   const today = todayUtcDate();
   const openKeys = new Set(issues.map((i) => i.key));
+  let appliedCount = 0;
+  let recoveredCount = 0;
+  let removedCount = 0;
+  const warnings: string[] = [];
+  // Issues refused because the plant state would pass the KVS value limit. Each is refused before any
+  // comment is posted; Sync goes on from the last saved state, so the Done / deleted issues below can
+  // still be cleared (which frees room).
+  const notSavedKeys: string[] = [];
+  const reloadAfterRefusal = async (err: unknown, issueKey: string): Promise<void> => {
+    if (!(err instanceof PlantStateTooLargeError)) {
+      throw err;
+    }
+    notSavedKeys.push(issueKey);
+    state = await loadPlantState();
+    state.selectedProjectKey = projectKey;
+  };
   for (const issue of issues) {
-    const result = await processDisruptionIssue(
-      state,
-      {
-        key: issue.key,
-        summary: issue.fields.summary,
-        description: extractAdfText(issue.fields.description),
-        labels: issue.fields.labels,
-        projectKey,
-        isDone: false,
-      },
-      today
-    );
+    let result: Awaited<ReturnType<typeof processDisruptionIssue>>;
+    try {
+      result = await processDisruptionIssue(
+        state,
+        {
+          key: issue.key,
+          summary: issue.fields.summary,
+          description: extractAdfText(issue.fields.description),
+          labels: issue.fields.labels,
+          projectKey,
+          isDone: false,
+        },
+        today
+      );
+    } catch (err) {
+      await reloadAfterRefusal(err, issue.key);
+      continue;
+    }
+    // Count an alert only when a comment actually reached Jira (a failed post is a warning, not an alert).
+    if (result.commentedIssueKeys.length > 0) appliedCount += 1;
+    warnings.push(...result.commentWarnings);
     state = result.state;
   }
 
@@ -679,27 +812,48 @@ resolver.define<{ projectKey?: string }>('syncJiraIssues', async ({ payload, con
   }
   for (const trackedKey of trackedKeys) {
     let summary = trackedKey;
+    let isDeleted = false;
     let shouldClear = false;
     try {
       const fetched = await getJiraIssue(trackedKey);
       summary = fetched.fields.summary || trackedKey;
-      shouldClear =
-        fetched.fields.status?.statusCategory?.key === 'done' ||
-        fetched.fields.status?.name?.toLowerCase() === 'done';
-    } catch {
-      shouldClear = true;
+      shouldClear = isIssueStatusDone(fetched.fields.status);
+    } catch (err) {
+      // 404: deleted (or no longer visible). Drop its shocks once, without comments. Other errors
+      // (network, 5xx) keep the station hold until a later Sync can check the issue.
+      if (jiraErrorStatus(err) === 404) {
+        isDeleted = true;
+      } else {
+        warnings.push(`could not check ${trackedKey}`);
+      }
     }
-    if (shouldClear) {
-      const cleared = await processDisruptionIssue(
-        state,
-        { key: trackedKey, summary, isDone: true },
-        today
-      );
+    if (shouldClear || isDeleted) {
+      let cleared: Awaited<ReturnType<typeof processDisruptionIssue>>;
+      try {
+        cleared = await processDisruptionIssue(state, { key: trackedKey, summary, isDone: shouldClear, isDeleted }, today);
+      } catch (err) {
+        await reloadAfterRefusal(err, trackedKey);
+        continue;
+      }
+      if (cleared.handled) {
+        if (isDeleted) removedCount += 1;
+        else recoveredCount += 1;
+      }
+      warnings.push(...cleared.commentWarnings);
       state = cleared.state;
     }
   }
+  if (notSavedKeys.length > 0) {
+    warnings.push(
+      `${notSavedKeys.join(', ')} not saved and not commented on: the LinePulse plant data would pass the 240 KiB Forge storage limit (click Reset to remove the custom GSD styles)`
+    );
+  }
   const projects = await listJiraProjects();
-  return buildDashboardPayload(state, projects, { siteUrl: extractSiteUrl(context) });
+  const removedText = removedCount > 0 ? ` · ${removedCount} deleted issue(s) dropped` : '';
+  return {
+    ...buildDashboardPayload(state, projects, { siteUrl: extractSiteUrl(context) }),
+    actionNotice: `Synced ${issues.length} open ${projectKey} issue(s) · ${appliedCount} new alert(s) posted · ${recoveredCount} recovered issue(s) cleared${removedText}.${formatCommentWarnings(warnings)}`,
+  };
 });
 
 export const handler = resolver.getDefinitions();

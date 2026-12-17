@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { LINE_A, LINE_B } from '../../src/domain';
+import { LINE_A, LINE_B, addWorkingDays } from '../../src/domain';
 import { createInitialPlantState, type PlantState } from '../../src/forge/storage';
 
 const mocks = vi.hoisted(() => {
@@ -106,7 +106,8 @@ describe('Rovo & MCP agentActions', () => {
     const res = await rovoGetPoStatus({
       inputs: {
         lineId: LINE_A.id,
-        cutoffDate: '2026-12-03',
+        // A past cutoff inside the accepted window (today-30 .. today+366), relative so the test never ages out.
+        cutoffDate: new Date(Date.now() - 14 * 86_400_000).toISOString().slice(0, 10),
       },
     });
     expect(res.dataSource).toBe('representative');
@@ -116,6 +117,30 @@ describe('Rovo & MCP agentActions', () => {
     expect(res.gainVsNaiveFix.extraOutputPerHour).toBe(0);
     expect(res.withRecommendedRebalance.poRiskStatus).toMatch(/AT_RISK|LATE|ON_TRACK/);
     expect(res.linkedJiraIssues?.poIssueKey).toBe('GP-1');
+  });
+
+  it("judges a requested line against that line's own PO, not the active line's", async () => {
+    const s = mocks.getState();
+    s.po = { ...s.po, quantity: 9000 };
+    s.poByLine = { 'line-gsd-brief': { ...s.po, id: 'PO-BRIEF-01', styleId: 'gsd-brief-01', lineId: 'line-gsd-brief', quantity: 3100 } };
+    mocks.setState(s);
+
+    const bra = await rovoGetPoStatus({ inputs: { lineId: 'line-gsd-bra' } });
+    expect(bra.lineId).toBe('line-gsd-bra');
+    expect(bra.poId).toBe('PO-BRA-01');
+    expect(bra.remainingPieces).toBe(2600 - 800);
+    expect(bra.cutoffDate).toBe(s.po.cutoffDate);
+
+    const cutoffOverride = addWorkingDays(new Date().toISOString().slice(0, 10), 5);
+    const brief = await rovoGetPoStatus({ inputs: { lineId: 'line-gsd-brief', cutoffDate: cutoffOverride } });
+    expect(brief.poId).toBe('PO-BRIEF-01');
+    expect(brief.remainingPieces).toBe(3100 - 600);
+    expect(brief.cutoffDate).toBe(cutoffOverride);
+
+    const handover = await rovoGetHandoverBrief({ lineId: 'line-gsd-bra' });
+    expect(handover.poId).toBe('PO-BRA-01');
+    const lineA = await rovoGetPoStatus({ inputs: { lineId: LINE_A.id } });
+    expect(lineA.remainingPieces).toBe(9000 - 600);
   });
 
   it('simulates Jira breakdown context without mutating persisted state', async () => {
@@ -185,7 +210,7 @@ describe('Rovo & MCP agentActions', () => {
     expect(mocks.comments.length).toBeGreaterThanOrEqual(4);
   });
 
-  it('handles assigned:issue webhook fallback when summary is omitted by fetching Jira issue', async () => {
+  it('handles an issue event without a summary by fetching the Jira issue', async () => {
     await handleJiraIssueTrigger({
       issue: {
         key: 'GP-2',
@@ -251,6 +276,8 @@ describe('Rovo & MCP agentActions', () => {
     expect(mocks.getState().shocksByLine[LINE_A.id]).toHaveLength(2);
     expect(mocks.comments.some((c) => c.paragraphs.join('\n').includes('Naive Fix (Machine Swap Only)'))).toBe(true);
     mocks.comments.length = 0;
+    // The trigger fetches the issue, so the mock issue is Done too.
+    mocks.jiraIssues.get('GP-2')!.fields.status = { name: 'Done' };
 
     await handleJiraIssueTrigger({
       issue: {
@@ -295,6 +322,7 @@ describe('Rovo & MCP agentActions', () => {
     await handleJiraIssueTrigger({ issue: { key: 'GP-2' } });
     await handleJiraIssueTrigger({ issue: { key: 'GP-3' } });
     expect(mocks.getState().shocksByLine[LINE_A.id]).toHaveLength(3);
+    mocks.jiraIssues.get('GP-2')!.fields.status = { name: 'Done' };
 
     await handleJiraIssueTrigger({
       issue: {

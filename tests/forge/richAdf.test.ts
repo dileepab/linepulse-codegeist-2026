@@ -81,7 +81,7 @@ describe('Rich Atlassian Document Format (ADF) & Zero-Egress ISO QR', () => {
     expect(statuses).toContain('COUPLE O:P');
   });
 
-  it('includes department dispatch SLA badge and off-standard operator bonus protection in Risk Alert ADF', () => {
+  it('includes department dispatch SLA badge and off-standard delay attribution in Risk Alert ADF', () => {
     const po = createDemoPo('2026-12-07', 3);
     const plan = rebalance(LINE_A, [{ type: 'MACHINE_DOWN', machineId: 'M-OL-02' }]);
     const doc = buildRiskAlertAdf({
@@ -100,7 +100,7 @@ describe('Rich Atlassian Document Format (ADF) & Zero-Egress ISO QR', () => {
           slaMinutes: 10,
           jiraLabel: 'dept-stores',
           offStandardPolicy:
-            'Off-standard material/needle wait attributed to Trim Stores & Needle Room SLA (operator efficiency & fair bonus protected).',
+            'Off-standard material/needle wait attributed to Trim Stores & Needle Room (beyond its response SLA).',
         },
       ],
     });
