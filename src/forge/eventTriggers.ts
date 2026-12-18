@@ -112,9 +112,13 @@ export function formatShockList(shocks: ShockEvent[]): string {
  * Dedupe hash for a disruption issue's own alert comment: its line plus its own parsed shocks, so the
  * issue is alerted again only when its own shocks change (other line changes re-alert the PO only).
  */
-export function computeIssueShockHash(lineId: string, shocks: ShockEvent[]): string {
+export function computeIssueShockHash(
+  lineId: string,
+  shocks: ShockEvent[],
+  stringify: (value: unknown) => string = stableStringify
+): string {
   const canonical = [...shocks].sort((a, b) => shockKey(a).localeCompare(shockKey(b)));
-  const payload = stableStringify({ lineId, shocks: canonical });
+  const payload = stringify({ lineId, shocks: canonical });
   let hash = 2166136261;
   for (let i = 0; i < payload.length; i++) {
     hash ^= payload.charCodeAt(i);
@@ -539,8 +543,18 @@ export async function processDisruptionIssue(
   } else if (legacyIssueHash) {
     delete state.lastAlertHashes[issueDedupeKey];
   }
+  // An "own:" hash stored before key order stopped counting was built from freshly parsed shocks,
+  // whose keys keep one order, so it still counts; the new hash is adopted.
+  const ownStillAlerted =
+    storedIssueHash !== undefined &&
+    storedIssueHash !== issueHash &&
+    storedIssueHash === computeIssueShockHash(line.id, parsed.shocks, (v) => JSON.stringify(v));
+  if (ownStillAlerted) {
+    state.lastAlertHashes[issueDedupeKey] = issueHash;
+  }
   const issueAlreadyAlerted =
     legacyStillAlerted ||
+    ownStillAlerted ||
     storedIssueHash === issueHash ||
     isWithinCommentCooldown(state, issue.key, issueShockSignature, nowMs);
 

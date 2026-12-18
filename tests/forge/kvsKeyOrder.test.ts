@@ -95,6 +95,7 @@ vi.mock('../../src/forge/jiraContext', async () => {
 });
 
 const { computeAlertHash } = await import('../../src/forge/shockParser');
+const { computeIssueShockHash } = await import('../../src/forge/eventTriggers');
 const { loadPlantState, poForLine } = await import('../../src/forge/storage');
 const { stableStringify } = await import('../../src/forge/stableJson');
 const indexModule = await import('../../src/index');
@@ -160,6 +161,25 @@ describe('state loaded back from Forge KVS with its keys in another order', () =
 
     expect(commentsOn(poIssueKey)).toHaveLength(1);
     expect(second.actionNotice).toContain('0 new alert(s)');
+  });
+
+  it('still counts an issue alert hash stored before key order stopped counting', async () => {
+    await call('getDashboardState');
+    await call('seedDemoScenario', { projectKey: 'GP', lineId: LINE_A.id });
+    const { shockIssueKey } = savedState().seeded!;
+    await trigger(shockIssueKey);
+    const before = commentsOn(shockIssueKey).length;
+    // The hash an earlier version stored: the same shocks, keys in the parser's own order.
+    const oldHash = computeIssueShockHash(LINE_A.id, sampleShocksForLine(LINE_A), (v) => JSON.stringify(v));
+    expect(oldHash).not.toBe(computeIssueShockHash(LINE_A.id, sampleShocksForLine(LINE_A)));
+    savedState().lastAlertHashes[`issue:${shockIssueKey}`] = oldHash;
+    advanceMinutes(3);
+    await call('syncJiraIssues', { projectKey: 'GP' });
+
+    expect(commentsOn(shockIssueKey)).toHaveLength(before);
+    expect(savedState().lastAlertHashes[`issue:${shockIssueKey}`]).toBe(
+      computeIssueShockHash(LINE_A.id, sampleShocksForLine(LINE_A))
+    );
   });
 
   it('keeps the stations from before Apply, so clearing the shocks re-seats the line', async () => {
