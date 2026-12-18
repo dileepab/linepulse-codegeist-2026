@@ -13,7 +13,7 @@ Use this workflow whenever a line supervisor, industrial engineer (IE), Jira bre
 
 Always ground numbers in deterministic outputs from these five tools rather than estimating throughput manually:
 
-1. Use `linepulse-get-po-status` to inspect current baseline vs. balanced output (`pcs/h`), operator wait time (`%`), active bottleneck operation, and export PO vessel-cutoff status (`ON_TRACK`, `AT_RISK`, or `LATE`) with optional what-if cutoff dates.
+1. Use `linepulse-get-po-status` to inspect current baseline vs. balanced output (`pcs/h`), operator wait time (`%`), active bottleneck operation, and export PO vessel-cutoff status (`ON_TRACK`, `AT_RISK`, or `LATE`) with optional what-if cutoff dates. When the user names a PO (`PO-2041`, etc.), pass it as `poId` so the answer is about the line that sews it.
 2. Use `linepulse-simulate-shock` to evaluate machine breakdowns (`M-OL-02`, etc.), absent operators (`op-09`, etc.), inline rework spikes, order quantity changes, or a Jira work item key (`issueKey`) on the operation DAG without mutating persisted state.
 3. Use `linepulse-get-handover-brief` to generate an auditable Shift Handover & Fair Operator Bonus sheet in `USD` or `LKR` listing updated operator-to-station and machine assignments.
 4. Use `linepulse-apply-rebalance` when the supervisor confirms applying the recommended multi-skill moves (`REMOVE_ABSENT`, `MACHINE_SWAP`, `REASSIGN`, `COUPLE`) across any line (`line-gsd-bra`, `line-gsd-brief`, `line-gsd-body`, or `line-a`) to save the updated line state in Forge KVS and comment on the linked Export PO issue.

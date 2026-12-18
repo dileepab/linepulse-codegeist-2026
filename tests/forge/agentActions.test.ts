@@ -119,6 +119,26 @@ describe('Rovo & MCP agentActions', () => {
     expect(res.linkedJiraIssues?.poIssueKey).toBe('GP-1');
   });
 
+  it('answers a question about a named PO on the line that sews it, not the active line', async () => {
+    const s = mocks.getState();
+    s.activeLineId = 'line-gsd-body';
+    mocks.setState(s);
+
+    const res = await rovoGetPoStatus({ inputs: { poId: 'po-2041' } });
+    expect(res.lineId).toBe(LINE_A.id);
+    expect(res.poId).toBe('PO-2041');
+
+    const bra = await rovoGetPoStatus({ inputs: { poId: 'PO-BRA-01', lineId: 'line-gsd-bra' } });
+    expect(bra.lineId).toBe('line-gsd-bra');
+
+    await expect(rovoGetPoStatus({ inputs: { poId: 'PO-9999' } })).rejects.toThrow(
+      /No LinePulse line has export PO PO-9999\. Known POs: PO-2041 \(line-a, line-b, line-c\), PO-BRA-01/
+    );
+    await expect(rovoGetPoStatus({ inputs: { poId: 'PO-2041', lineId: 'line-gsd-bra' } })).rejects.toThrow(
+      'Line line-gsd-bra sews PO-BRA-01, not PO-2041.'
+    );
+  });
+
   it("judges a requested line against that line's own PO, not the active line's", async () => {
     const s = mocks.getState();
     s.po = { ...s.po, quantity: 9000 };

@@ -103,6 +103,30 @@ function resolveLine(state: PlantState, lineIdInput?: string): ProductionLine {
   return state.lines.find((l) => l.id === state.activeLineId) ?? state.lines[0]!;
 }
 
+/**
+ * The line that sews export PO `poIdInput`: the active line when its PO is that one, else the line the
+ * plant's current PO belongs to, else the first such line. Undefined when no line has that PO.
+ */
+function lineIdForPo(state: PlantState, poIdInput: string): string | undefined {
+  const wanted = poIdInput.trim().toLowerCase();
+  const matches = state.lines.filter((l) => poForLine(state, l.id).id.toLowerCase() === wanted);
+  return (
+    matches.find((l) => l.id === state.activeLineId) ??
+    matches.find((l) => l.id === state.po.lineId) ??
+    matches[0]
+  )?.id;
+}
+
+/** "PO-2041 (line-a, line-b), PO-BRA-01 (line-gsd-bra)" for an unknown-PO message. */
+function knownPoList(state: PlantState): string {
+  const linesByPo = new Map<string, string[]>();
+  for (const l of state.lines) {
+    const id = poForLine(state, l.id).id;
+    linesByPo.set(id, [...(linesByPo.get(id) ?? []), l.id]);
+  }
+  return Array.from(linesByPo, ([po, ids]) => `${po} (${ids.join(', ')})`).join(', ');
+}
+
 function normalizeOperatorId(rawId: string, line: ProductionLine): string {
   const hit = line.operators.find((op) => op.id.toLowerCase() === rawId.toLowerCase());
   return hit ? hit.id : rawId;
@@ -395,7 +419,25 @@ export async function rovoGetPoStatus(payload?: ActionRequestPayload, context?: 
   const rawCutoffOverride = asTrimmedString(inputs.cutoffDate);
   // A typo such as a 6-digit year would make the day-by-day cutoff check run until the action times out.
   const cutoffOverride = rawCutoffOverride ? assertValidCutoffDate(rawCutoffOverride, todayUtcDate()) : undefined;
-  const lineId = asTrimmedString(inputs.lineId);
+  let lineId = asTrimmedString(inputs.lineId);
+  // A question about a named PO ("Will PO-2041 make its cutoff?") is answered on the line that sews
+  // it, not on whichever line the dashboard has open.
+  const poId = asTrimmedString(inputs.poId);
+  if (poId) {
+    const poLineId = lineIdForPo(state, poId);
+    if (!poLineId) {
+      throw new Error(`No LinePulse line has export PO ${poId}. Known POs: ${knownPoList(state)}.`);
+    }
+    if (lineId) {
+      const requested = resolveLine(state, lineId);
+      const requestedPoId = poForLine(state, requested.id).id;
+      if (requestedPoId.toLowerCase() !== poId.toLowerCase()) {
+        throw new Error(`Line ${requested.id} sews ${requestedPoId}, not ${poId}. Ask with one of them, or leave the line out.`);
+      }
+    } else {
+      lineId = poLineId;
+    }
+  }
 
   const evalResult = evaluateScenario(state, {
     lineId,
