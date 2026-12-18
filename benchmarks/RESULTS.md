@@ -14,7 +14,7 @@ The script is [`stressBenchmark.test.ts`](stressBenchmark.test.ts). It prints th
 - **Lines:** the four lines shipped in the app: `Line A` (representative Crew-neck Tee) and the three anonymized real GSD lines `GSD-BRA-01`, `GSD-BRIEF-01` and `GSD-BODY-01`.
 - **Scenarios:** every single-operator absence and every two-operator absence on each line: `15 + 105`, `16 + 120`, `8 + 28` and `16 + 120`, **428 in total**. No scenario is hand-picked.
 - **Compared on identical inputs** (same SMVs, skill matrix, machines and spares):
-  - **Supervisor rule of thumb:** the whole-operator moves an experienced supervisor makes by hand. Fill each empty station with a skilled floater or a helper from a multi-operator station, then move helpers from the fastest station to the slowest while output improves. No `Couple O:P` splitting, no station swaps, no shared-machine time-slicing.
+  - **Supervisor rule of thumb:** the whole-operator moves an experienced supervisor makes by hand. Fill each empty station with a skilled floater or a helper from a multi-operator station, then move helpers from the fastest station to the slowest while output improves. No `Couple O:P` splitting, no station swaps, no shared-machine time-slicing. This rule is our encoding of a typical supervisor's whole-operator moves, not a measurement of a real supervisor.
   - **LinePulse rebalance:** the 4-mode optimizer in [`src/domain/balancer.ts`](../src/domain/balancer.ts) (`MACHINE_SWAP`, `REASSIGN`, `SWAP`, `COUPLE`).
 - **Measure:** finished pieces per hour from the deterministic shift simulation in [`src/domain/simulator.ts`](../src/domain/simulator.ts). Gain = (LinePulse − supervisor) / supervisor, counted only where the supervisor rule produces output.
 
