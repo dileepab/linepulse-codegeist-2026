@@ -37,7 +37,7 @@ It runs entirely on Atlassian Forge with zero external servers: Jira triggers, a
 **Also included:** shop-floor Andon calls (help calls from the line) to the Mechanic and the Trim & Needle stores (routed with that department's response SLA, lost minutes beyond the SLA attributed in the ticket to that department as off-standard delay, and the station held until the ticket is Done while LinePulse rebalances), a printable A4 line-balancing sheet, QR stickers for machines, a custom style importer (paste your own operation list), an operator skill matrix, and shift handover pay sheets in 7 currencies.
 
 - **Category:** Apps for Specialized Industries *(apparel & garment manufacturing)*
-- **Bonus prizes:** Best Agents (`rovo:agent` + `action` + `rovo:skill`) · Best app with Atlassian MCP (`rovo:mcp`)
+- **Bonus prize:** Best app with Atlassian MCP (`rovo:mcp`)
 - **Marketplace compliance & support:** [Privacy & Security (`PRIVACY.md`)](PRIVACY.md) · [Support & SLA (`SUPPORT.md`)](SUPPORT.md) · [Terms / EULA (`TERMS.md`)](TERMS.md)
 
 > **Why Jira and not a factory Andon system?** In export garment plants, existing Andon systems call the **Mechanic** or the **Trim / Needle Room** (broken needles, thread cones, elastic) and charge the lost minutes to that department *after* production is lost, without rebalancing the line while it waits. **LinePulse + Jira** keeps that routing and delay attribution (`dept-mechanic`, `dept-stores`, `dept-qc`) and adds an instant rebalance (`MACHINE_SWAP` + `Couple O:P`, where one operator splits time across two or three operations), so pieces keep flowing while the support team responds.
