@@ -21,6 +21,12 @@ export interface ParsedDisruption {
   linkedPoRef: string | null;
   summary: string;
   departments?: DepartmentAttribution[];
+  /**
+   * A line id the text names that is not a line of the plant (e.g. a custom line removed by Reset),
+   * when it names no line of the plant by id. The issue is then not a disruption: no shocks are read
+   * and `lineId` is only the default line.
+   */
+  unknownLineId?: string;
 }
 
 /** Extracts plain text recursively from a Jira ADF document or plain string. */
@@ -73,6 +79,26 @@ function longestLineAsset(text: string, line: ProductionLine): { len: number; id
     }
   }
   return best;
+}
+
+/**
+ * A line id as LinePulse writes it in issue text: "line-a", "line-gsd-bra", "line-custom-polo01-2". A
+ * custom id's 12-character slug can end in "-" ("line-custom-export-polo-", "line-custom-summer-polo--2").
+ */
+const LINE_ID_TOKEN_RE =
+  /(?<![a-z0-9-])line-(?:custom-[a-z0-9][a-z0-9-]*|gsd-[a-z0-9]+(?:-[a-z0-9]+)*|[a-z])(?![a-z0-9-])/g;
+
+/**
+ * The first line id in `lower` that is not a line of the plant, when the text names no line of the
+ * plant by its id; else null. Such an issue was written for a line the plant no longer has (a custom
+ * line removed by Reset): its machines and operators are not guessed on another line.
+ */
+function unknownLineIdToken(lower: string, lines: ProductionLine[]): string | null {
+  const named = lower.match(LINE_ID_TOKEN_RE) ?? [];
+  if (named.length === 0 || lines.some((l) => findIdToken(lower, l.id.toLowerCase()) >= 0)) {
+    return null;
+  }
+  return named[0]!;
 }
 
 /** Line whose `find` position is earliest (>= 0) in the text, or null. */
@@ -199,7 +225,8 @@ function normalizeMachineAlias(text: string, line: ProductionLine): string[] {
 /**
  * Parses a Jira issue summary, description, and labels into domain ShockEvents.
  * Recognizes machine IDs / friendly aliases ("Overlock #2", "M-OL-02"), absent operators
- * ("op-09", "Op-09"), and rework spikes ("[REWORK] side-seam 25%").
+ * ("op-09", "Op-09"), and rework spikes ("[REWORK] side-seam 25%"). An issue whose text names only line
+ * ids the plant no longer has is not a disruption (`unknownLineId`), so no line or machine is guessed.
  */
 export function parseJiraIssueToShocks(
   params: {
@@ -214,6 +241,19 @@ export function parseJiraIssueToShocks(
   const fullText = `${params.summary}\n${descText}`;
   const lower = fullText.toLowerCase();
   const labelsLower = (params.labels ?? []).map((l) => l.toLowerCase());
+  const poMatch = fullText.match(/\b(PO-\d+|[A-Z]{2,10}-\d+)\b/);
+
+  const unknownLineId = unknownLineIdToken(lower, lines);
+  if (unknownLineId) {
+    return {
+      isDisruption: false,
+      lineId: (lines.find((l) => l.id === defaultLineId) ?? lines[0]!).id,
+      shocks: [],
+      linkedPoRef: poMatch?.[1] ?? null,
+      summary: params.summary,
+      unknownLineId,
+    };
+  }
 
   const targetLine = detectTargetLine(lower, lines, defaultLineId);
 
@@ -396,7 +436,6 @@ export function parseJiraIssueToShocks(
     }
   }
 
-  const poMatch = fullText.match(/\b(PO-\d+|[A-Z]{2,10}-\d+)\b/);
   const departments = Array.from(deptMap.values());
   return {
     isDisruption: shocks.length > 0,

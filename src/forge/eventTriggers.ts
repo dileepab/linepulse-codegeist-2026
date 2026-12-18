@@ -258,7 +258,9 @@ export function buildRecoveryComment(params: {
  * a failed post adds a short entry to `commentWarnings` (also appended to the logged event's summary)
  * and the state is saved anyway. An alert whose every post failed is logged as an event only with
  * `logFailedAlerts` (the Jira trigger, which has no screen to show the warning on; Sync would log it
- * again on every run). `commentedIssueKeys` lists the issues actually commented on by this call.
+ * again on every run). `commentedIssueKeys` lists the issues actually commented on by this call. An open
+ * issue that names only a line id the plant no longer has is not tracked (shocks it held are dropped)
+ * and gets no comment; a warning in `commentWarnings` names it.
  *
  * The saved state's size is checked before any comment is posted: a state that would pass the Forge
  * KVS value limit throws a PlantStateTooLargeError (message: `options.action` was not saved …
@@ -445,6 +447,13 @@ export async function processDisruptionIssue(
   );
 
   if (!parsed.isDisruption) {
+    // An issue written for a line the plant no longer has (e.g. a Machine QR issue of a custom line
+    // removed by Reset) is skipped like any issue LinePulse does not recognise, with a warning saying so.
+    if (parsed.unknownLineId) {
+      commentWarnings.push(
+        `${issue.key} names line ${parsed.unknownLineId}, which LinePulse no longer has; it was skipped`
+      );
+    }
     let removedAny = false;
     for (const [lineId, byIssue] of Object.entries(state.issueShocksByLine!)) {
       if (byIssue[issue.key]) {

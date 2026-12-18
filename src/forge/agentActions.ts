@@ -13,7 +13,7 @@ import {
   type ProductionOrder,
   type ShockEvent,
 } from '../domain';
-import { buildRiskAlertComment, computeIssueShockHash, processDisruptionIssue } from './eventTriggers';
+import { buildRiskAlertComment, computeIssueShockHash, isIssueTracked, processDisruptionIssue } from './eventTriggers';
 import { getJiraIssue, isIssueStatusDone, logJiraFailure, postIssueComment, tryPostComment } from './jiraContext';
 import { buildHandoverAdf, buildRebalanceAppliedAdf, buildRiskAlertAdf } from './richAdf';
 import { computeAlertHash, parseJiraIssueToShocks } from './shockParser';
@@ -682,9 +682,16 @@ export async function postHandoverComment(
   options: { issueKey?: string; lineId?: string; currency?: string } = {}
 ) {
   // Default target: the seeded Export PO issue, but only for the line it was seeded for, so a
-  // handover never lands on another line's PO issue.
+  // handover never lands on another line's PO issue (also when that issue is named explicitly).
   const handoverLineId = asTrimmedString(options.lineId) ?? state.activeLineId;
-  const targetKey = asTrimmedString(options.issueKey) ?? seededPoIssueKeyForLine(state, handoverLineId) ?? undefined;
+  const explicitKey = asTrimmedString(options.issueKey);
+  const otherLinePoIssue =
+    explicitKey !== undefined &&
+    explicitKey === state.seeded?.poIssueKey &&
+    !seededPoIssueKeyForLine(state, handoverLineId);
+  const targetKey = otherLinePoIssue
+    ? undefined
+    : (explicitKey ?? seededPoIssueKeyForLine(state, handoverLineId) ?? undefined);
   if (!targetKey) {
     throw new Error(
       state.seeded?.poIssueKey
@@ -774,16 +781,20 @@ export async function rovoPostIssuePlan(payload?: ActionRequestPayload, context?
   const state = await loadPlantState();
   const issue = await getJiraIssue(issueKey);
   const today = todayUtcDate();
-  if (isIssueStatusDone(issue.fields.status)) {
-    throw new Error(
-      `${issue.key} is Done: LinePulse cleared its station hold when it was resolved, so no plan was posted. Reopen it to analyze it again.`
-    );
-  }
   const parsed = parseJiraIssueToShocks(
     { summary: issue.fields.summary, description: issue.fields.description, labels: issue.fields.labels },
     state.lines,
     state.activeLineId
   );
+  if (isIssueStatusDone(issue.fields.status)) {
+    // Only a disruption (or an issue whose shocks LinePulse tracks) ever held a station, as the panel's
+    // Resolved banner; a Done Export PO or unrelated issue did not.
+    throw new Error(
+      parsed.isDisruption || isIssueTracked(state, issue.key)
+        ? `${issue.key} is Done: LinePulse cleared its station hold when it was resolved, so no plan was posted. Reopen it to analyze it again.`
+        : `${issue.key} is Done, so no plan was posted. Reopen it to analyze it.`
+    );
+  }
   if (!parsed.isDisruption && !isLinePulsePoIssue(state, issue)) {
     throw new Error(
       `${issue.key} is not a LinePulse floor disruption: no machine breakdown, absent operator or rework spike was found in its summary, description or labels, and it is not the linked Export PO issue. Nothing was posted.`

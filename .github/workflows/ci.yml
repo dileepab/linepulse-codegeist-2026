@@ -5,7 +5,7 @@ on:
 
 jobs:
   verify:
-    name: Typecheck, 66 Vitest Specs & Custom UI Build
+    name: Typecheck, Vitest Specs & Custom UI Build
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository

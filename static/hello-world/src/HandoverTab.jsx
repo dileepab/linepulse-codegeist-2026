@@ -20,16 +20,29 @@ export default function HandoverTab({
   const fx = payroll.fxLkrPerUsd;
   const rows = handoverBrief?.operatorPayAndAssignments || [];
   const shiftEcon = handoverBrief?.shiftEconomics;
+  // The seeded Export PO issue takes only the handover of the line it was seeded for (a seed stored
+  // without its line covers every line); the server picks that issue, so none is sent from here.
+  const targetPoIssueKey =
+    seeded?.poIssueKey && (!seeded.lineId || seeded.lineId === activeLine.id) ? seeded.poIssueKey : null;
+  const isCustomLine = activeLine.id.startsWith('line-custom-');
 
   return (
     <div>
       <div className="lp-banner">
         <div>
           <strong>Shift Handover &amp; Fair Operator Bonus Sheet</strong> ({activeLine.name} ·{' '}
-          {activeLine.id.startsWith('line-custom-') ? 'custom GSD' : activeLine.dataSource} data)
+          {isCustomLine ? 'custom GSD' : activeLine.dataSource} data)
           <div className="lp-kpi-sub">
             Export PO: {po.id} (Cutoff {po.cutoffDate}) · Target PO Issue:{' '}
-            <strong>{seeded ? seeded.poIssueKey : 'Seed Jira Demo first'}</strong>
+            <strong>
+              {targetPoIssueKey ||
+                // Seed Jira Demo seeds Line A when a custom line is active, so it cannot help here.
+                (isCustomLine
+                  ? "Seed Jira Demo covers only the preset lines: post this line's handover from the LinePulse Floor Twin panel of one of its Jira issues (e.g. a Floor Call)"
+                  : seeded?.poIssueKey
+                    ? 'No Export PO issue seeded for this line: click Seed Jira Demo on this line'
+                    : 'Seed Jira Demo first')}
+            </strong>
           </div>
         </div>
 
@@ -42,8 +55,8 @@ export default function HandoverTab({
           <button
             type="button"
             className="lp-btn lp-btn-primary"
-            disabled={busy || !seeded?.poIssueKey}
-            onClick={() => onPostHandover(seeded?.poIssueKey)}
+            disabled={busy || !targetPoIssueKey}
+            onClick={() => onPostHandover()}
           >
             Post Shift Handover to Jira PO
           </button>

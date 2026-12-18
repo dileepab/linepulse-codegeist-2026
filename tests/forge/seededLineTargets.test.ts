@@ -368,6 +368,45 @@ describe('handover sheet and Rovo linked issues follow the seeded line', () => {
     expect(commentsOn(poKey)).toHaveLength(before + 1);
   });
 
+  it("refuses the dashboard's old payload that names another line's seeded PO issue", async () => {
+    await call('seedDemoScenario', { projectKey: 'GP', lineId: LINE_B.id });
+    const poKey = state().seeded!.poIssueKey;
+    const before = commentsOn(poKey).length;
+    await call('selectLine', { lineId: LINE_A.id });
+
+    // What the dashboard's Handover tab sent on Line A: the seeded PO issue (of Line B) and Line A.
+    await expect(
+      call('postHandoverToJira', { issueKey: poKey, lineId: LINE_A.id, currency: 'USD' })
+    ).rejects.toThrow(/^This line has no seeded Export PO issue\. Click Seed Jira Demo on this line/);
+    expect(commentsOn(poKey)).toHaveLength(before);
+
+    // A seed stored without its line still covers every line.
+    const legacy = state();
+    delete legacy.seeded!.lineId;
+    mocks.setState(legacy);
+    const res = await call('postHandoverToJira', { issueKey: poKey, lineId: LINE_A.id, currency: 'USD' });
+    expect(res.actionNotice).toContain(poKey);
+    expect(commentsOn(poKey)).toHaveLength(before + 1);
+  });
+
+  it("keeps the issue panel's handover onto its own issue, the seeded PO issue included", async () => {
+    await call('seedDemoScenario', { projectKey: 'GP', lineId: LINE_B.id });
+    const poKey = state().seeded!.poIssueKey;
+    const before = commentsOn(poKey).length;
+    await call('selectLine', { lineId: LINE_A.id });
+    const qr = userCreateIssue('[BREAKDOWN] M-SN-01 Down (line-a)');
+
+    // The panel sends its own issue and that issue's line.
+    const onFloorIssue = await call('postHandoverToJira', { issueKey: qr, lineId: LINE_A.id, currency: 'USD' });
+    const onPoIssue = await call('postHandoverToJira', { issueKey: poKey, lineId: LINE_B.id, currency: 'USD' });
+
+    expect(onFloorIssue.actionNotice).toContain(qr);
+    expect(commentsOn(qr).at(-1)!.paragraphs[0]).toContain(LINE_A.name);
+    expect(onPoIssue.actionNotice).toContain(poKey);
+    expect(commentsOn(poKey)).toHaveLength(before + 1);
+    expect(commentsOn(poKey).at(-1)!.paragraphs[0]).toContain(LINE_B.name);
+  });
+
   it('lists the seeded issues in get-po-status only for their own line', async () => {
     const { rovoGetPoStatus } = await import('../../src/forge/agentActions');
     await call('seedDemoScenario', { projectKey: 'GP', lineId: LINE_B.id });

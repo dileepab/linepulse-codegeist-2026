@@ -49,7 +49,10 @@ export interface PlantState {
   manualShocksByLine?: Record<string, ShockEvent[]>;
   seeded: {
     projectKey: string;
-    /** The line the demo issues were seeded for (absent on states seeded before it was stored). */
+    /**
+     * The line the demo issues were seeded for. A seed stored before it was gets it filled in by
+     * loadPlantState when that line can still be told (legacySeedLineId); it stays absent otherwise.
+     */
     lineId?: string;
     poIssueKey: string;
     shockIssueKey: string;
@@ -131,8 +134,8 @@ export function poAlertKey(poIssueKey: string, lineId: string): string {
 /**
  * The seeded Export PO issue that alerts, recoveries and Apply plans about `lineId` go to: the seeded PO
  * issue only for the line it was seeded for (it cites that line's own PO), or for every line when the
- * seed predates the stored line (`seeded.lineId` absent). Null for any other line, which posts only to
- * its own disruption issue.
+ * seed predates the stored line and loadPlantState could not tell it (`seeded.lineId` absent). Null for
+ * any other line, which posts only to its own disruption issue.
  */
 export function seededPoIssueKeyForLine(state: PlantState, lineId: string): string | null {
   const seeded = state.seeded;
@@ -140,6 +143,26 @@ export function seededPoIssueKeyForLine(state: PlantState, lineId: string): stri
     return null;
   }
   return !seeded.lineId || seeded.lineId === lineId ? seeded.poIssueKey : null;
+}
+
+/**
+ * The line a seed stored before `seeded.lineId` existed was made for: the line of its
+ * "[Seeded] <shock> -> <PO>" trigger-log event (the seeder's target line), else, once that event is
+ * trimmed (only the latest 15 are kept), the line whose tracked issues hold its shock issue; undefined
+ * when neither is left. The event comes first because the old code's Sync moved a Line B or C seed's
+ * shock issue (it named Line A's machine and operator) to Line A.
+ */
+function legacySeedLineId(state: PlantState): string | undefined {
+  const seeded = state.seeded;
+  if (!seeded) {
+    return undefined;
+  }
+  const seedSummary = `[Seeded] ${seeded.shockIssueKey} -> ${seeded.poIssueKey}`;
+  const seedEvent = state.recentEvents.find((e) => e.summary === seedSummary);
+  if (seedEvent && state.lines.some((l) => l.id === seedEvent.lineId)) {
+    return seedEvent.lineId;
+  }
+  return state.lines.find((l) => state.issueShocksByLine?.[l.id]?.[seeded.shockIssueKey])?.id;
 }
 
 /** Checks whether an automated trigger comment for (issueKey, shockSignature) is in its 2-min cooldown window. */
@@ -556,6 +579,15 @@ export async function loadPlantState(
       }
     }
     ensureShockBuckets(existing);
+    // A seed stored before its line was counts for every line (seededPoIssueKeyForLine): its PO issue
+    // would get every line's alerts, Apply plans and handovers. Its line is filled in when it can be told.
+    if (existing.seeded && !existing.seeded.lineId) {
+      const seededLineId = legacySeedLineId(existing);
+      if (seededLineId) {
+        existing.seeded = { ...existing.seeded, lineId: seededLineId };
+        dirty = true;
+      }
+    }
     // A custom cutoff outside the allowed window (e.g. a 6-digit-year typo saved before validation existed)
     // is healed back to the rolling default too: PO risk would otherwise loop day by day and time out.
     const cutoffInWindow = isCutoffDateInWindow(existing.po.cutoffDate, todayDate);

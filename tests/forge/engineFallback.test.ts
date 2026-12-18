@@ -201,6 +201,84 @@ describe('a rebalance engine error never locks LinePulse', () => {
     expect(res.engineWarning).toContain(`Machine Down: ${SENTINEL_MACHINE}`);
   });
 
+  it("the issue panel's warning says to edit or close the issue when the left-out shock is the issue's own", async () => {
+    addIssue({ key: 'GP-11', summary: `[BREAKDOWN] ${SENTINEL_MACHINE} Down (${LINE_A.id})`, labels: ['linepulse-breakdown'] });
+
+    const res = await call('getIssuePanelContext', { issueKey: 'GP-11' });
+
+    expect(res.engineWarning).toMatch(/so the figures leave it out\. Edit or close GP-11 to remove it\.$/);
+    expect(res.engineWarning).not.toContain('Reset');
+  });
+
+  it("the issue panel's warning keeps the dashboard / Reset advice for a left-out shock the line stores", async () => {
+    const state = stored();
+    ensureShockBuckets(state);
+    state.manualShocksByLine![LINE_A.id] = [SENTINEL_SHOCK];
+    recomputeLineShocks(state, LINE_A.id);
+    mocks.setState(state);
+    addIssue({ key: 'GP-12', summary: `[ABSENT] op-09 (${LINE_A.id})`, labels: ['linepulse-absent'] });
+
+    const res = await call('getIssuePanelContext', { issueKey: 'GP-12' });
+
+    expect(res.skippedShocks).toEqual([SENTINEL_SHOCK]);
+    expect(res.engineWarning).toMatch(/Clear it on the LinePulse dashboard or click Reset\.$/);
+    expect(res.engineWarning).not.toContain('GP-12');
+  });
+
+  it("the issue panel names the issue for a left-out shock LinePulse tracks for that open issue", async () => {
+    // After Sync or a trigger the issue's own shock is also stored: clearing it on the dashboard or Reset
+    // would not help, as the panel adds the issue's shocks back.
+    const state = stored();
+    ensureShockBuckets(state);
+    state.issueShocksByLine![LINE_A.id] = { 'GP-11': [SENTINEL_SHOCK] };
+    recomputeLineShocks(state, LINE_A.id);
+    mocks.setState(state);
+    addIssue({ key: 'GP-11', summary: `[BREAKDOWN] ${SENTINEL_MACHINE} Down (${LINE_A.id})`, labels: ['linepulse-breakdown'] });
+
+    const res = await call('getIssuePanelContext', { issueKey: 'GP-11' });
+
+    expect(res.skippedShocks).toEqual([SENTINEL_SHOCK]);
+    expect(res.engineWarning).toMatch(/so the figures leave it out\. Edit or close GP-11 to remove it\.$/);
+    expect(res.engineWarning).not.toContain('Reset');
+  });
+
+  it('the issue panel names the issue and the dashboard for a left-out shock both of them hold', async () => {
+    const state = stored();
+    ensureShockBuckets(state);
+    state.manualShocksByLine![LINE_A.id] = [SENTINEL_SHOCK];
+    state.issueShocksByLine![LINE_A.id] = { 'GP-11': [SENTINEL_SHOCK] };
+    recomputeLineShocks(state, LINE_A.id);
+    mocks.setState(state);
+    addIssue({ key: 'GP-11', summary: `[BREAKDOWN] ${SENTINEL_MACHINE} Down (${LINE_A.id})`, labels: ['linepulse-breakdown'] });
+
+    const res = await call('getIssuePanelContext', { issueKey: 'GP-11' });
+
+    expect(res.engineWarning).toMatch(
+      /so the figures leave it out\. Edit or close GP-11, and clear it on the LinePulse dashboard or click Reset\.$/
+    );
+  });
+
+  it('a refused floor call offers Reset only when the line has stored shocks', async () => {
+    const callOnSentinel = () =>
+      call('dispatchFloorCall', { projectKey: 'GP', lineId: LINE_A.id, callType: 'MECHANIC', machineId: SENTINEL_MACHINE }).catch(
+        (e: unknown) => e as Error
+      );
+
+    // A line without shocks: the call's own shock is the one the engine cannot take.
+    const clean = await callOnSentinel();
+    expect(clean.message).toMatch(/No Jira issue was created\.$/);
+    expect(clean.message).not.toContain('Reset');
+
+    const state = stored();
+    ensureShockBuckets(state);
+    state.manualShocksByLine![LINE_A.id] = [{ type: 'ABSENT', operatorId: 'op-09' }];
+    recomputeLineShocks(state, LINE_A.id);
+    mocks.setState(state);
+    const withShocks = await callOnSentinel();
+    expect(withShocks.message).toMatch(/No Jira issue was created\. Clear a shock on this line or click Reset, then try again\.$/);
+    expect(createJiraIssue).not.toHaveBeenCalled();
+  });
+
   it('Sync skips an issue the engine fails on with a logged warning and still processes the others', async () => {
     addIssue({ key: 'GP-11', summary: `[BREAKDOWN] ${SENTINEL_MACHINE} Down (${LINE_A.id})`, labels: ['linepulse-breakdown'] });
     addIssue({ key: 'GP-12', summary: `[ABSENT] op-09 (${LINE_A.id})`, labels: ['linepulse-absent'] });

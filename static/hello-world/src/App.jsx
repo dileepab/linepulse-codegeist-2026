@@ -29,28 +29,39 @@ const cutoffInputBounds = (() => {
 const WARNING_BANNER_STYLE = { background: '#fffae6', color: '#974f0c', borderColor: '#ffe380' };
 
 /**
- * The card shown when the first load fails. On the dashboard (`onReset` given) it offers the toolbar's
- * two-click Reset, so a plant state the dashboard cannot load can still be reset.
+ * The card shown when the first load fails. `onRetry` (Try again) loads it again, e.g. after a
+ * temporary Jira error. On the dashboard (`onReset` given) it also offers the toolbar's two-click Reset,
+ * as the last resort for a plant state the dashboard cannot load.
  */
-export function LoadErrorCard({ error, busy = false, resetArmed = false, onReset }) {
+export function LoadErrorCard({ error, busy = false, resetArmed = false, onRetry, onReset }) {
   return (
     <div className="lp-shell">
       <div className="lp-card">
         <div className="lp-error">{error}</div>
-        {onReset && (
+        {(onRetry || onReset) && (
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginTop: '10px' }}>
-            <button
-              type="button"
-              className={`lp-btn ${resetArmed ? 'lp-btn-danger' : ''}`}
-              disabled={busy}
-              onClick={onReset}
-              title="Resets the demo state and deletes the seeded LinePulse Jira issues (needs a second click)"
-            >
-              {resetArmed ? 'Click again to reset' : 'Reset'}
-            </button>
-            <span className="lp-kpi-sub">
-              LinePulse could not load its data. Reset starts again from the demo lines (custom GSD styles are removed).
-            </span>
+            {onRetry && (
+              <button type="button" className="lp-btn lp-btn-primary" disabled={busy} onClick={onRetry}>
+                Try again
+              </button>
+            )}
+            {onReset && (
+              <>
+                <button
+                  type="button"
+                  className={`lp-btn ${resetArmed ? 'lp-btn-danger' : ''}`}
+                  disabled={busy}
+                  onClick={onReset}
+                  title="Resets the demo state and deletes the seeded LinePulse Jira issues (needs a second click)"
+                >
+                  {resetArmed ? 'Click again to reset' : 'Reset'}
+                </button>
+                <span className="lp-kpi-sub">
+                  Only if the error keeps coming back: Reset starts again from the demo lines (the seeded Jira
+                  issues are deleted and custom GSD styles are removed).
+                </span>
+              </>
+            )}
           </div>
         )}
       </div>
@@ -242,37 +253,50 @@ function App() {
     }
   };
 
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const ctx = await view.getContext();
-        const ext = ctx && ctx.extension ? ctx.extension : {};
-        const issueKey = ext.issue && ext.issue.key ? ext.issue.key : null;
-        const issueMode = ext.type === 'jira:issuePanel' || Boolean(issueKey);
-        if (!cancelled) {
-          setIsIssuePanel(issueMode);
-          setPanelIssueKey(issueKey);
-          if (ctx && typeof ctx.siteUrl === 'string' && ctx.siteUrl) {
-            setSiteUrl(ctx.siteUrl.replace(/\/+$/, ''));
-          }
-        }
-        const initialFn = issueMode ? 'getIssuePanelContext' : 'getDashboardState';
-        const res = await invoke(initialFn, issueKey ? { issueKey } : undefined);
-        if (!cancelled) {
-          setData(res);
-          syncDraftsFromPayload(res);
-        }
-      } catch (err) {
-        if (!cancelled) {
-          setError(err && err.message ? err.message : String(err));
+  // The first load, and Try again on the load-error card.
+  const loadInitialState = async (isCancelled = () => false) => {
+    try {
+      const ctx = await view.getContext();
+      const ext = ctx && ctx.extension ? ctx.extension : {};
+      const issueKey = ext.issue && ext.issue.key ? ext.issue.key : null;
+      const issueMode = ext.type === 'jira:issuePanel' || Boolean(issueKey);
+      if (!isCancelled()) {
+        setIsIssuePanel(issueMode);
+        setPanelIssueKey(issueKey);
+        if (ctx && typeof ctx.siteUrl === 'string' && ctx.siteUrl) {
+          setSiteUrl(ctx.siteUrl.replace(/\/+$/, ''));
         }
       }
-    })();
+      const initialFn = issueMode ? 'getIssuePanelContext' : 'getDashboardState';
+      const res = await invoke(initialFn, issueKey ? { issueKey } : undefined);
+      if (!isCancelled()) {
+        setData(res);
+        syncDraftsFromPayload(res);
+      }
+    } catch (err) {
+      if (!isCancelled()) {
+        setError(err && err.message ? err.message : String(err));
+      }
+    }
+  };
+
+  useEffect(() => {
+    let cancelled = false;
+    loadInitialState(() => cancelled);
     return () => {
       cancelled = true;
     };
   }, []);
+
+  const handleRetryLoad = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      await loadInitialState();
+    } finally {
+      setBusy(false);
+    }
+  };
 
   // Two-step Reset (no window.confirm in the Forge iframe): the first click arms it for 5 s. The toolbar
   // and the load-error card both use it.
@@ -300,6 +324,7 @@ function App() {
           error={error}
           busy={busy}
           resetArmed={resetArmed}
+          onRetry={handleRetryLoad}
           onReset={isIssuePanel ? undefined : handleResetClick}
         />
       );
@@ -676,9 +701,8 @@ function App() {
           data={data}
           busy={busy}
           onOpenFloorSheet={() => openFloorSheet('after')}
-          onPostHandover={(issueKey) =>
-            callAction('postHandoverToJira', { issueKey, lineId: activeLineId, currency })
-          }
+          // No issueKey: the server posts to the Export PO issue seeded for this line, or refuses.
+          onPostHandover={() => callAction('postHandoverToJira', { lineId: activeLineId, currency })}
         />
       ) : activeTab === 'skills' ? (
         <OperatorMatrixTab

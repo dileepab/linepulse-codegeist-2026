@@ -123,13 +123,32 @@ function evaluateScenarioSafely(
 /** The shocks the engine could not take, with its short error: what a warning names. */
 type EngineSkip = Pick<SafeEvaluation, 'skippedShocks' | 'engineError'>;
 
-/** The short "Warning: …" shown on the dashboard and the issue panel when shocks were left out. */
-function engineWarningText(lineName: string, skip: EngineSkip | undefined): string | undefined {
+/**
+ * The short "Warning: …" shown on the dashboard and the issue panel when shocks were left out. In the
+ * issue panel (`issue` given), a left-out shock is the issue's own when the issue adds it (`ownShocks`)
+ * or no other source on the line holds it (`otherShocks`: the line's stored shocks without those
+ * LinePulse tracks for this issue). The dashboard and Reset cannot clear the issue's own shocks (the
+ * panel adds them back), so the advice names the issue.
+ */
+function engineWarningText(
+  lineName: string,
+  skip: EngineSkip | undefined,
+  issue?: { key: string; ownShocks: ShockEvent[]; otherShocks: ShockEvent[] }
+): string | undefined {
   if (!skip || skip.skippedShocks.length === 0) {
     return undefined;
   }
   const them = skip.skippedShocks.length === 1 ? 'it' : 'them';
-  return `Warning: LinePulse could not rebalance ${lineName} with ${formatShockList(skip.skippedShocks)} (${skip.engineError ?? 'engine error'}), so the figures leave ${them} out. Clear ${them} on the LinePulse dashboard or click Reset.`;
+  const own = new Set((issue?.ownShocks ?? []).map(shockKey));
+  const other = new Set((issue?.otherShocks ?? []).map(shockKey));
+  const fromIssue = (s: ShockEvent) => own.has(shockKey(s)) || !other.has(shockKey(s));
+  const advice =
+    !issue || !skip.skippedShocks.some(fromIssue)
+      ? `Clear ${them} on the LinePulse dashboard or click Reset.`
+      : !skip.skippedShocks.some((s) => other.has(shockKey(s)))
+        ? `Edit or close ${issue.key} to remove ${them}.`
+        : `Edit or close ${issue.key}, and clear ${them} on the LinePulse dashboard or click Reset.`;
+  return `Warning: LinePulse could not rebalance ${lineName} with ${formatShockList(skip.skippedShocks)} (${skip.engineError ?? 'engine error'}), so the figures leave ${them} out. ${advice}`;
 }
 
 /**
@@ -208,7 +227,14 @@ function handoverEngineRefusal(state: PlantState, lineId: string | undefined, er
 function buildDashboardPayload(
   state: PlantState,
   projects: Awaited<ReturnType<typeof listJiraProjects>>,
-  options: { lineId?: string; shocks?: ShockEvent[]; siteUrl?: string; evaluation?: SafeEvaluation } = {}
+  options: {
+    lineId?: string;
+    shocks?: ShockEvent[];
+    siteUrl?: string;
+    evaluation?: SafeEvaluation;
+    /** The issue panel's issue and the shocks it adds itself to `options.shocks`. */
+    issue?: { key: string; ownShocks: ShockEvent[] };
+  } = {}
 ) {
   const evaluation =
     options.evaluation ?? evaluateScenarioSafely(state, { lineId: options.lineId, shocks: options.shocks });
@@ -220,7 +246,13 @@ function buildDashboardPayload(
   });
   const engineWarning = engineWarningText(
     evalResult.line.name,
-    evaluation.skippedShocks.length > 0 ? evaluation : handover.fallback
+    evaluation.skippedShocks.length > 0 ? evaluation : handover.fallback,
+    options.issue
+      ? {
+          ...options.issue,
+          otherShocks: withoutIssueShocks(state, options.issue.key).shocksByLine[evalResult.line.id] ?? [],
+        }
+      : undefined
   );
 
   const selectedProjectIssueTypeId = state.selectedProjectKey
@@ -373,13 +405,15 @@ resolver.define<{ projectKey: string; lineId?: string }>('seedDemoScenario', asy
 });
 
 resolver.define('resetDemoScenario', async ({ context }) => {
+  // The project list comes first: when Jira cannot list projects (e.g. a temporary outage), Reset fails
+  // before it deletes anything, instead of wiping the data and then failing the same way.
+  const projects = await listJiraProjects();
   // Reset always goes ahead; seeded issues Jira did not delete (e.g. no permission) are named in a warning.
   const deleteWarnings: string[] = [];
   const state = await resetEnterpriseDemo(true, deleteWarnings);
   if (await cacheSelectedProjectIssueTypeId(state)) {
     await savePlantState(state);
   }
-  const projects = await listJiraProjects();
   return {
     ...buildDashboardPayload(state, projects, { siteUrl: extractSiteUrl(context) }),
     ...(deleteWarnings.length > 0 ? { actionNotice: `Demo data reset${formatCommentWarnings(deleteWarnings)}` } : {}),
@@ -732,6 +766,7 @@ resolver.define<{ issueKey?: string }>('getIssuePanelContext', async ({ payload,
     shocks: combinedShocks,
     siteUrl,
     evaluation,
+    issue: { key: issue.key, ownShocks: statusDone ? [] : parsed.shocks },
   });
   const labels = issue.fields.labels ?? [];
   const isPoIssue = isLinePulsePoIssue(state, issue);
@@ -744,6 +779,8 @@ resolver.define<{ issueKey?: string }>('getIssuePanelContext', async ({ payload,
       labels,
       statusName: issue.fields.status?.name ?? 'Open',
       isDone,
+      // Any Done issue (isDone is only a Done disruption): Analyze & Post Plan refuses every Done issue.
+      statusDone,
       isPoIssue,
       isDisruption: parsed.isDisruption,
       lineId: preview.line.id,
@@ -907,8 +944,11 @@ resolver.define<{
       throw err;
     }
     logError(`floor call on ${line.id} refused: ${errorLogDetail(err)}`);
+    // On a line without stored shocks it is the call's own shock: clearing shocks or Reset would not help.
+    const advice =
+      (state.shocksByLine[line.id] ?? []).length > 0 ? ' Clear a shock on this line or click Reset, then try again.' : '';
     throw new Error(
-      `This floor call was not dispatched: LinePulse could not rebalance ${line.name} with it (${shortErrorText(err)}). No Jira issue was created. Clear a shock on this line or click Reset, then try again.`
+      `This floor call was not dispatched: LinePulse could not rebalance ${line.name} with it (${shortErrorText(err)}). No Jira issue was created.${advice}`
     );
   }
 

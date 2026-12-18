@@ -436,3 +436,114 @@ describe('shockParser', () => {
     ]);
   });
 });
+
+describe('an issue naming a line id the plant no longer has', () => {
+  const poloLine = buildCustomGsdLine({
+    styleName: 'Export Polo Shirt',
+    styleCode: 'GSD-POLO-01',
+    manpower: 3,
+    operations: [
+      { name: 'Shoulder join', machineCode: 'OL2N', smvMin: 0.35 },
+      { name: 'Attach collar', machineCode: 'SNLS', smvMin: 0.55 },
+      { name: 'Check & pack', machineCode: 'QC', smvMin: 0.4 },
+    ],
+  });
+  /** Summary exactly as the Floor Sheet's Machine QR create link writes it (FloorSheetDialog.jsx). */
+  const machineQrSummary = (line: ProductionLine, machineId: string) => `[BREAKDOWN] ${machineId} Down (${line.id})`;
+
+  it('reads no line or machine from a Machine QR issue of a custom line removed by Reset', () => {
+    const machineId = poloLine.machines[0]!.id;
+    const summary = machineQrSummary(poloLine, machineId);
+
+    const whileThere = parseJiraIssueToShocks({ summary }, [...PLANT_PRESET.lines, poloLine], 'line-a');
+    expect(whileThere.lineId).toBe(poloLine.id);
+    expect(whileThere.shocks).toEqual([{ type: 'MACHINE_DOWN', machineId }]);
+    expect(whileThere.unknownLineId).toBeUndefined();
+
+    // After Reset: not a phantom "Machine Down: M-OL-01" on Line A.
+    const afterReset = parseJiraIssueToShocks({ summary }, PLANT_PRESET.lines, 'line-a');
+    expect(afterReset).toMatchObject({ isDisruption: false, shocks: [], unknownLineId: poloLine.id, lineId: 'line-a' });
+    expect(afterReset.departments).toBeUndefined();
+    // Labels do not bring the guess back.
+    const withLabels = parseJiraIssueToShocks(
+      { summary, labels: ['linepulse-breakdown', 'dept-mechanic'] },
+      PLANT_PRESET.lines,
+      'line-b'
+    );
+    expect(withLabels).toMatchObject({ isDisruption: false, shocks: [], unknownLineId: poloLine.id, lineId: 'line-b' });
+  });
+
+  it('reads no line or machine for a removed custom line whose id ends in "-" (12-character slug cut)', () => {
+    const polo = [
+      { name: 'Shoulder join', machineCode: 'OL2N', smvMin: 0.35 },
+      { name: 'Attach collar', machineCode: 'SNLS', smvMin: 0.55 },
+      { name: 'Check & pack', machineCode: 'QC', smvMin: 0.4 },
+    ];
+    // No style code: the slug is cut from the dialog's default style name, "export-polo-shirt".
+    const noCode = buildCustomGsdLine({ styleName: 'Export Polo Shirt', manpower: 3, operations: polo });
+    const summerCode = buildCustomGsdLine({
+      styleName: 'Polo',
+      styleCode: 'SUMMER-POLO-2027',
+      manpower: 3,
+      operations: polo,
+    });
+    // A second code with the same slug gets "-2" (createCustomStyle), as its "cus-<slug>-" ids do.
+    const summerDuplicate: ProductionLine = {
+      ...summerCode,
+      id: `${summerCode.id}-2`,
+      machines: summerCode.machines.map((m) => ({ ...m, id: m.id.replace('cus-summer-polo-', 'cus-summer-polo--2') })),
+    };
+    expect([noCode.id, summerCode.id, summerDuplicate.id]).toEqual([
+      'line-custom-export-polo-',
+      'line-custom-summer-polo-',
+      'line-custom-summer-polo--2',
+    ]);
+
+    for (const line of [noCode, summerCode, summerDuplicate]) {
+      const machineId = line.machines[0]!.id;
+      const summary = machineQrSummary(line, machineId);
+      const whileThere = parseJiraIssueToShocks({ summary }, [...PLANT_PRESET.lines, line], 'line-a');
+      expect(whileThere).toMatchObject({ lineId: line.id, shocks: [{ type: 'MACHINE_DOWN', machineId }] });
+      expect(whileThere.unknownLineId).toBeUndefined();
+
+      const afterReset = parseJiraIssueToShocks({ summary }, PLANT_PRESET.lines, 'line-a');
+      expect(afterReset).toMatchObject({ isDisruption: false, shocks: [], unknownLineId: line.id });
+    }
+  });
+
+  it('skips any LinePulse line id the plant does not have, in the summary or the description', () => {
+    expect(
+      parseJiraIssueToShocks({ summary: '[BREAKDOWN] Overlock #2 Down (line-d)' }, PLANT_PRESET.lines)
+    ).toMatchObject({ isDisruption: false, unknownLineId: 'line-d' });
+    expect(
+      parseJiraIssueToShocks(
+        { summary: '[ABSENT] op-09 on leave', description: 'Reported from line-gsd-polo by the floor clerk.' },
+        PLANT_PRESET.lines
+      )
+    ).toMatchObject({ isDisruption: false, shocks: [], unknownLineId: 'line-gsd-polo' });
+  });
+
+  it("keeps today's routing when no line id, or a line id of the plant, is named", () => {
+    const noLineId = parseJiraIssueToShocks(
+      { summary: '[BREAKDOWN] Overlock #2 down at the line-end QC table' },
+      PLANT_PRESET.lines
+    );
+    expect(noLineId).toMatchObject({
+      isDisruption: true,
+      lineId: 'line-a',
+      shocks: [{ type: 'MACHINE_DOWN', machineId: 'M-OL-02' }],
+    });
+    expect(noLineId.unknownLineId).toBeUndefined();
+
+    const knownAndRemoved = parseJiraIssueToShocks(
+      { summary: '[BREAKDOWN] b-M-OL-02 Down (line-b)', description: `Moved here from ${poloLine.id}.` },
+      PLANT_PRESET.lines
+    );
+    expect(knownAndRemoved).toMatchObject({
+      isDisruption: true,
+      lineId: 'line-b',
+      shocks: [{ type: 'MACHINE_DOWN', machineId: 'b-M-OL-02' }],
+    });
+    expect(knownAndRemoved.unknownLineId).toBeUndefined();
+  });
+});

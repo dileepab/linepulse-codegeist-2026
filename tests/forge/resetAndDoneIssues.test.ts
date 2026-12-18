@@ -156,6 +156,18 @@ describe('Reset and re-seed name the seeded issues Jira did not delete', () => {
     );
   });
 
+  it('a Reset during a Jira outage fails before it deletes or resets anything', async () => {
+    const { listJiraProjects } = await import('../../src/forge/jiraContext');
+    vi.mocked(listJiraProjects).mockRejectedValueOnce(new Error('Failed to list Jira projects (503): unavailable'));
+    const before = stored();
+
+    await expect(call('resetDemoScenario')).rejects.toThrow('Failed to list Jira projects (503)');
+
+    expect(mocks.deleted).toEqual([]);
+    expect(stored()).toEqual(before);
+    expect(stored().seeded?.poIssueKey).toBe('GP-1');
+  });
+
   it('a Reset whose deletes succeed shows no warning', async () => {
     const res = await call('resetDemoScenario');
 
@@ -214,6 +226,40 @@ describe('the issue panel shows "Resolved" only for a Done disruption', () => {
 
     expect(res.issueContext.isDone).toBe(true);
     expect(res.issueContext.combinedShocks).toEqual([]);
+  });
+
+  it('statusDone flags every Done issue, so the panel can turn Analyze off', async () => {
+    mocks.issues.set('GP-1', { summary: `[PO-2041] Export Order (${LINE_A.name})`, labels: ['linepulse-po'], done: true });
+    mocks.issues.set('GP-7', { summary: 'Order new canteen chairs', labels: [], done: true });
+    mocks.issues.set('GP-8', { summary: 'Order new canteen chairs', labels: [], done: false });
+
+    const po = await call('getIssuePanelContext', { issueKey: 'GP-1' }, panelContext('GP-1'));
+    const other = await call('getIssuePanelContext', { issueKey: 'GP-7' }, panelContext('GP-7'));
+    const open = await call('getIssuePanelContext', { issueKey: 'GP-8' }, panelContext('GP-8'));
+
+    expect([po.issueContext.statusDone, po.issueContext.isDone]).toEqual([true, false]);
+    expect([other.issueContext.statusDone, other.issueContext.isDone]).toEqual([true, false]);
+    expect([open.issueContext.statusDone, open.issueContext.isDone]).toEqual([false, false]);
+  });
+
+  it('Analyze refuses a Done PO or unrelated issue without claiming it held a station', async () => {
+    const { postIssueComment } = await import('../../src/forge/jiraContext');
+    mocks.issues.set('GP-1', { summary: `[PO-2041] Export Order (${LINE_A.name})`, labels: ['linepulse-po'], done: true });
+    mocks.issues.set('GP-7', { summary: 'Order new canteen chairs', labels: [], done: true });
+    mocks.issues.set('GP-9', { summary: `[ABSENT] op-05 (${LINE_A.id})`, labels: [], done: true });
+
+    for (const key of ['GP-1', 'GP-7']) {
+      const err = (await call('postIssuePlan', { issueKey: key }).catch((e: unknown) => e)) as Error;
+      expect(err.message).toBe(`${key} is Done, so no plan was posted. Reopen it to analyze it.`);
+    }
+    // A Done disruption, or an issue whose shocks LinePulse tracks (GP-2), did hold its stations.
+    mocks.issues.set('GP-2', { summary: 'Fixed, thanks', labels: [], done: true });
+    for (const key of ['GP-9', 'GP-2']) {
+      await expect(call('postIssuePlan', { issueKey: key })).rejects.toThrow(
+        new RegExp(`^${key} is Done: LinePulse cleared its station hold when it was resolved`)
+      );
+    }
+    expect(postIssueComment).not.toHaveBeenCalled();
   });
 
   it('a Done issue whose shocks LinePulse tracks is resolved even when its text no longer parses', async () => {

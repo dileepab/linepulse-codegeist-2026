@@ -55,6 +55,10 @@ export default function IssuePanelView({
     : engineBlocked
       ? engineBlockedTitle
       : undefined;
+  // Any Done issue (also a Done Export PO or an unrelated issue, which isDone leaves out): the server
+  // refuses to analyze it.
+  const statusDone = isDone || Boolean(ctx.statusDone);
+  const analyzeTitle = statusDone ? `${issueKey} is Done: reopen it to analyze it` : doneTitle;
 
   return (
     <div className="lp-shell lp-issue-shell">
@@ -200,8 +204,8 @@ export default function IssuePanelView({
             <button
               type="button"
               className="lp-btn lp-btn-primary"
-              disabled={busy || isDone || engineBlocked}
-              title={doneTitle}
+              disabled={busy || statusDone || engineBlocked}
+              title={analyzeTitle}
               onClick={() => onPostPlan(issueKey)}
             >
               Analyze &amp; Post Plan

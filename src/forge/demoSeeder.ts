@@ -87,7 +87,7 @@ export async function seedEnterpriseDemo(
       : LINE_A.id;
 
   // Compared with the seeded line, not the active one: the dashboard sends its active line, which
-  // selectLine has already made active. A state seeded before the line was stored re-seeds once.
+  // selectLine has already made active. A state seeded before the line was stored, whose line loadPlantState could not recover, re-seeds once.
   if (
     current.seeded &&
     current.seeded.projectKey === projectKey &&
