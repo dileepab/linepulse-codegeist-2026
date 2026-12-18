@@ -947,6 +947,9 @@ resolver.define<{ projectKey?: string }>('syncJiraIssues', async ({ payload, con
     throw new Error('Select a Jira project first.');
   }
   state.selectedProjectKey = projectKey;
+  // Each processed issue makes its own line active while Sync works on it; the dashboard comes back
+  // on the line the person clicked Sync from (restored below).
+  const viewLineId = state.activeLineId;
   const issues = await searchOpenProjectIssues(projectKey);
   const today = todayUtcDate();
   const openKeys = new Set(issues.map((i) => i.key));
@@ -1039,6 +1042,15 @@ resolver.define<{ projectKey?: string }>('syncJiraIssues', async ({ payload, con
       }
       warnings.push(...cleared.commentWarnings);
       state = cleared.state;
+    }
+  }
+  if (state.activeLineId !== viewLineId && state.lines.some((l) => l.id === viewLineId)) {
+    setActiveLine(state, viewLineId);
+    try {
+      await savePlantState(state);
+    } catch (err) {
+      // Only the view line was not saved: the next dashboard load opens the last synced issue's line.
+      logError(`Sync could not save the view line ${viewLineId}: ${errorLogDetail(err)}`);
     }
   }
   if (notSavedKeys.length > 0) {

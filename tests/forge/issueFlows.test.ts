@@ -445,11 +445,12 @@ describe('issue flows: best-effort comments, baseline restore, Done issues, dedu
 
       expect(commentKeys()).toEqual(['GP-1', 'GP-5']);
       expectOnlyLineAPo();
+      // The dashboard stays on the line Sync was clicked from; Line A keeps its own PO.
       const state = mocks.getState()!;
-      expect(state.activeLineId).toBe(LINE_A.id);
-      expect(state.po).toMatchObject({ id: 'PO-2041', lineId: LINE_A.id });
-      expect(state.poByLine?.[BRA]?.id).toBe('PO-BRA-01');
-      expect(synced.po.id).toBe('PO-2041');
+      expect(state.activeLineId).toBe(BRA);
+      expect(state.po).toMatchObject({ id: 'PO-BRA-01', lineId: BRA });
+      expect(state.poByLine?.[LINE_A.id]?.id).toBe('PO-2041');
+      expect(synced.po.id).toBe('PO-BRA-01');
 
       // Back on BRA: an explicit Analyze of the (already alerted) Line A issue still quotes PO-2041.
       await call('selectLine', { lineId: BRA });

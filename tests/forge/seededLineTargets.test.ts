@@ -335,6 +335,23 @@ describe('the seeded Export PO issue hears only about its own line', () => {
   });
 });
 
+describe('Sync keeps the line the person is looking at', () => {
+  it('returns to the line Sync was clicked from after processing issues of other lines', async () => {
+    await call('seedDemoScenario', { projectKey: 'GP', lineId: LINE_A.id });
+    userCreateIssue('[BREAKDOWN] M-SN-01 Down (line-a)');
+    await call('selectLine', { lineId: LINE_B.id });
+    userCreateIssue(`[BREAKDOWN] ${LINE_B.machines[0]!.id} Down (${LINE_B.id})`);
+    await call('selectLine', { lineId: LINE_A.id });
+
+    const res = await call('syncJiraIssues', { projectKey: 'GP' });
+
+    expect(res.actionNotice).toMatch(/new alert\(s\) posted/);
+    expect(state().activeLineId).toBe(LINE_A.id);
+    expect(state().po.lineId).toBe(LINE_A.id);
+    expect(Object.keys(state().issueShocksByLine?.[LINE_B.id] ?? {})).toHaveLength(1);
+  });
+});
+
 describe('handover sheet and Rovo linked issues follow the seeded line', () => {
   it("does not post a line's handover on another line's seeded PO issue", async () => {
     await call('seedDemoScenario', { projectKey: 'GP', lineId: LINE_B.id });
