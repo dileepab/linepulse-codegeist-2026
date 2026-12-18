@@ -51,6 +51,7 @@ vi.mock('../../src/forge/jiraContext', async () => {
     }),
     deleteIssueIfExists: vi.fn(async (key: string) => {
       mocks.deleted.push(key);
+      return { ok: true, status: 204 };
     }),
     // An issue exists once created and until deleted (a fresh state has no seeded issues to check).
     issueExists: vi.fn(async (key: string) => mocks.createdKeys.includes(key) && !mocks.deleted.includes(key)),

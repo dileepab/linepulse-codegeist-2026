@@ -31,13 +31,24 @@ import {
   trackOpenIssueShocks,
 } from './forge/agentActions';
 import { resetEnterpriseDemo, seedEnterpriseDemo } from './forge/demoSeeder';
-import { handleJiraIssueTrigger, processDisruptionIssue, type JiraIssueEventPayload } from './forge/eventTriggers';
 import {
+  errorLogDetail,
+  formatShockList,
+  handleJiraIssueTrigger,
+  isIssueTracked,
+  openIssueNotProcessedOutcome,
+  processDisruptionIssue,
+  shortErrorText,
+  type JiraIssueEventPayload,
+} from './forge/eventTriggers';
+import {
+  JiraHttpError,
   createJiraIssue,
   getJiraIssue,
   isIssueStatusDone,
   jiraErrorStatus,
   listJiraProjects,
+  logError,
   resolveStandardIssueTypeId,
   searchOpenProjectIssues,
 } from './forge/jiraContext';
@@ -68,16 +79,149 @@ function extractSiteUrl(context: unknown): string | undefined {
   return typeof raw === 'string' && raw.startsWith('http') ? raw.replace(/\/+$/, '') : undefined;
 }
 
+/** A line's evaluation; `skippedShocks` are the shocks left out because the engine threw with them. */
+interface SafeEvaluation {
+  evalResult: ReturnType<typeof evaluateScenario>;
+  skippedShocks: ShockEvent[];
+  /** Short text of the engine's error, when shocks were left out. */
+  engineError?: string;
+}
+
+/**
+ * evaluateScenario that does not lock the screen when the rebalance engine throws on a line's shocks:
+ * the line is evaluated again with its shocks added back one at a time, in order, each kept only while
+ * the engine still accepts it. The shocks left out are returned (and written to the Forge log) for the
+ * caller's warning. A line that fails with no shocks at all rethrows.
+ */
+function evaluateScenarioSafely(
+  state: PlantState,
+  options: { lineId?: string; shocks?: ShockEvent[] } = {}
+): SafeEvaluation {
+  const todayDate = todayUtcDate();
+  try {
+    return { evalResult: evaluateScenario(state, { ...options, todayDate }), skippedShocks: [] };
+  } catch (err) {
+    let evalResult = evaluateScenario(state, { lineId: options.lineId, shocks: [], todayDate });
+    const allShocks = options.shocks ?? state.shocksByLine[evalResult.line.id] ?? [];
+    const kept: ShockEvent[] = [];
+    const skippedShocks: ShockEvent[] = [];
+    for (const shock of allShocks) {
+      try {
+        evalResult = evaluateScenario(state, { lineId: options.lineId, shocks: [...kept, shock], todayDate });
+        kept.push(shock);
+      } catch {
+        skippedShocks.push(shock);
+      }
+    }
+    logError(
+      `could not evaluate ${evalResult.line.id} with all its shocks; left out ${formatShockList(skippedShocks)}: ${errorLogDetail(err)}`
+    );
+    return { evalResult, skippedShocks, engineError: shortErrorText(err) };
+  }
+}
+
+/** The shocks the engine could not take, with its short error: what a warning names. */
+type EngineSkip = Pick<SafeEvaluation, 'skippedShocks' | 'engineError'>;
+
+/** The short "Warning: …" shown on the dashboard and the issue panel when shocks were left out. */
+function engineWarningText(lineName: string, skip: EngineSkip | undefined): string | undefined {
+  if (!skip || skip.skippedShocks.length === 0) {
+    return undefined;
+  }
+  const them = skip.skippedShocks.length === 1 ? 'it' : 'them';
+  return `Warning: LinePulse could not rebalance ${lineName} with ${formatShockList(skip.skippedShocks)} (${skip.engineError ?? 'engine error'}), so the figures leave ${them} out. Clear ${them} on the LinePulse dashboard or click Reset.`;
+}
+
+/**
+ * The handover brief of a line (its stored shocks). When the engine throws on them, the brief is built
+ * without the shocks it cannot take (`fallback`). `lineEvaluation` is the caller's safe evaluation of
+ * the line, so the one-shock-at-a-time search runs at most once per call: of the same stored shocks
+ * (`sameShocks`), it is reused as is; of other shocks (the issue panel adds the issue's own), the
+ * stored shocks without the ones it left out are tried first.
+ */
+function buildHandoverBriefSafely(
+  state: PlantState,
+  lineId: string,
+  lineEvaluation?: { evaluation: SafeEvaluation; sameShocks: boolean }
+): { brief: ReturnType<typeof buildHandoverBriefData>; fallback?: EngineSkip } {
+  const options = { lineId, currency: state.currency };
+  const withShocks = (shocks: ShockEvent[]): PlantState => ({
+    ...state,
+    shocksByLine: { ...state.shocksByLine, [lineId]: shocks },
+  });
+  const known = lineEvaluation?.evaluation;
+  if (known && lineEvaluation.sameShocks && known.skippedShocks.length > 0) {
+    return { brief: buildHandoverBriefData(withShocks(known.evalResult.shocks), options), fallback: known };
+  }
+  try {
+    return { brief: buildHandoverBriefData(state, options) };
+  } catch (err) {
+    const knownKeys = new Set((known?.skippedShocks ?? []).map(shockKey));
+    const stored = state.shocksByLine[lineId] ?? [];
+    const left = stored.filter((s) => knownKeys.has(shockKey(s)));
+    if (left.length > 0) {
+      try {
+        const brief = buildHandoverBriefData(withShocks(stored.filter((s) => !knownKeys.has(shockKey(s)))), options);
+        logError(
+          `could not build the handover brief of ${lineId} with all its shocks; left out ${formatShockList(left)}: ${errorLogDetail(err)}`
+        );
+        return { brief, fallback: { skippedShocks: left, engineError: shortErrorText(err) } };
+      } catch {
+        // The engine fails without those shocks too: the search below finds the ones to leave out.
+      }
+    }
+    const fallback = evaluateScenarioSafely(state, { lineId });
+    return { brief: buildHandoverBriefData(withShocks(fallback.evalResult.shocks), options), fallback };
+  }
+}
+
+/**
+ * When posting the handover sheet failed because the rebalance engine throws on the line's stored
+ * shocks: a short error that names them (the detail goes to the Forge log), so no sheet that leaves
+ * a shock out is posted. Undefined for any other failure, which is rethrown as it is.
+ */
+function handoverEngineRefusal(state: PlantState, lineId: string | undefined, err: unknown): Error | undefined {
+  if (err instanceof PlantStateTooLargeError || err instanceof JiraHttpError) {
+    return undefined;
+  }
+  let check: SafeEvaluation;
+  try {
+    check = evaluateScenarioSafely(state, { lineId });
+  } catch {
+    return undefined;
+  }
+  // Only the engine's own error on these shocks is reworded (e.g. not "Seed a Jira demo … first").
+  if (check.skippedShocks.length === 0 || check.engineError !== shortErrorText(err)) {
+    return undefined;
+  }
+  logError(`handover sheet of ${check.evalResult.line.id} not posted: ${shortErrorText(err)}`);
+  const them = check.skippedShocks.length === 1 ? 'it' : 'them';
+  return new Error(
+    `The handover sheet was not posted: LinePulse could not rebalance ${check.evalResult.line.name} with ${formatShockList(check.skippedShocks)} (${check.engineError}). Clear ${them} on the LinePulse dashboard or click Reset, then post it again.`
+  );
+}
+
+/**
+ * The dashboard / issue panel payload. It always loads: when the rebalance engine throws on the line's
+ * shocks, the figures leave those shocks out (`skippedShocks`) and `engineWarning` says so.
+ */
 function buildDashboardPayload(
   state: PlantState,
   projects: Awaited<ReturnType<typeof listJiraProjects>>,
-  options: { lineId?: string; shocks?: ShockEvent[]; siteUrl?: string } = {}
+  options: { lineId?: string; shocks?: ShockEvent[]; siteUrl?: string; evaluation?: SafeEvaluation } = {}
 ) {
-  const evalResult = evaluateScenario(state, {
-    lineId: options.lineId,
-    shocks: options.shocks,
-    todayDate: todayUtcDate(),
+  const evaluation =
+    options.evaluation ?? evaluateScenarioSafely(state, { lineId: options.lineId, shocks: options.shocks });
+  const evalResult = evaluation.evalResult;
+  // Without options.shocks the line's figures and its handover brief use the same (stored) shocks.
+  const handover = buildHandoverBriefSafely(state, evalResult.line.id, {
+    evaluation,
+    sameShocks: options.shocks === undefined,
   });
+  const engineWarning = engineWarningText(
+    evalResult.line.name,
+    evaluation.skippedShocks.length > 0 ? evaluation : handover.fallback
+  );
 
   const selectedProjectIssueTypeId = state.selectedProjectKey
     ? state.issueTypeIdByProject?.[state.selectedProjectKey]
@@ -93,6 +237,8 @@ function buildDashboardPayload(
     lines: state.lines.map((l) => ({ id: l.id, name: l.name, dataSource: l.dataSource })),
     activeLine: evalResult.line,
     shocks: evalResult.shocks,
+    skippedShocks: evaluation.skippedShocks,
+    ...(engineWarning ? { engineWarning } : {}),
     // The PO of the line shown (evaluateScenario uses poForLine), e.g. the issue's line in the issue panel.
     po: evalResult.po,
     payroll: state.payroll,
@@ -127,7 +273,7 @@ function buildDashboardPayload(
     gsdBaseline: computeGsdMetrics(evalResult.line, evalResult.effective.presentOperatorIds),
     gsdAfter: computeGsdMetrics(evalResult.plan.after.line, evalResult.effective.presentOperatorIds),
     sampleShocks: sampleShocksForLine(evalResult.line),
-    handoverBrief: buildHandoverBriefData(state, { lineId: evalResult.line.id, currency: state.currency }),
+    handoverBrief: handover.brief,
   };
 }
 
@@ -212,18 +358,32 @@ resolver.define<{ projectKey: string; lineId?: string }>('seedDemoScenario', asy
   if (!projectKey) {
     throw new Error('Select a Jira project before seeding demo data.');
   }
-  const state = await seedEnterpriseDemo(projectKey, todayUtcDate(), payload?.lineId);
+  // A re-seed deletes the issues seeded before; those Jira did not delete are named in a warning.
+  const deleteWarnings: string[] = [];
+  const state = await seedEnterpriseDemo(projectKey, todayUtcDate(), payload?.lineId, deleteWarnings);
   const projects = await listJiraProjects();
-  return buildDashboardPayload(state, projects, { siteUrl: extractSiteUrl(context) });
+  return {
+    ...buildDashboardPayload(state, projects, { siteUrl: extractSiteUrl(context) }),
+    ...(deleteWarnings.length > 0
+      ? {
+          actionNotice: `Seeded ${state.seeded?.poIssueKey ?? 'the demo PO'} and ${state.seeded?.shockIssueKey ?? 'the demo disruption'}${formatCommentWarnings(deleteWarnings)}`,
+        }
+      : {}),
+  };
 });
 
 resolver.define('resetDemoScenario', async ({ context }) => {
-  const state = await resetEnterpriseDemo(true);
+  // Reset always goes ahead; seeded issues Jira did not delete (e.g. no permission) are named in a warning.
+  const deleteWarnings: string[] = [];
+  const state = await resetEnterpriseDemo(true, deleteWarnings);
   if (await cacheSelectedProjectIssueTypeId(state)) {
     await savePlantState(state);
   }
   const projects = await listJiraProjects();
-  return buildDashboardPayload(state, projects, { siteUrl: extractSiteUrl(context) });
+  return {
+    ...buildDashboardPayload(state, projects, { siteUrl: extractSiteUrl(context) }),
+    ...(deleteWarnings.length > 0 ? { actionNotice: `Demo data reset${formatCommentWarnings(deleteWarnings)}` } : {}),
+  };
 });
 
 resolver.define<{
@@ -526,7 +686,8 @@ resolver.define<{ issueKey?: string; lineId?: string }>('applyRebalance', async 
       ? `plan posted to ${commentedIssueKeys.join(', ')}`
       : commentWarnings.length > 0
         ? 'plan not posted to Jira'
-        : 'no linked Jira issue to post the plan to';
+        : // E.g. a line other than the seeded one (the seeded Export PO issue cites another line's PO).
+          'plan not posted: no linked Jira issue for this line';
   return {
     ...buildDashboardPayload(committed.state, projects),
     actionNotice: `Applied ${plan.moves.length} move(s) on ${committed.line.name}: ${plan.before.sim.outputPerHour.toFixed(1)} → ${plan.after.sim.outputPerHour.toFixed(1)} pcs/h · ${postedTo}.${formatCommentWarnings(commentWarnings)}`,
@@ -555,21 +716,22 @@ resolver.define<{ issueKey?: string }>('getIssuePanelContext', async ({ payload,
   );
   // A Done issue's shocks are cleared when it is resolved: preview the line without them, also before
   // the Done trigger / Sync has cleared them (on a copy of the state, which is not saved).
-  const isDone = isIssueStatusDone(issue.fields.status);
-  const previewState = isDone ? withoutIssueShocks(state, issue.key) : state;
+  const statusDone = isIssueStatusDone(issue.fields.status);
+  const previewState = statusDone ? withoutIssueShocks(state, issue.key) : state;
   const lineShocks = previewState.shocksByLine[parsed.lineId] ?? [];
-  const combinedShocks = isDone ? lineShocks : mergeShockLists(lineShocks, parsed.shocks);
+  const combinedShocks = statusDone ? lineShocks : mergeShockLists(lineShocks, parsed.shocks);
+  // Only a Done disruption (or a Done issue whose shocks LinePulse tracks) is shown as resolved, with
+  // Analyze / Apply off: a Done Export PO or an unrelated Done issue never held a station.
+  const isDone = statusDone && (parsed.isDisruption || isIssueTracked(state, issue.key));
   // The issue's line may not be the dashboard's active line: evaluateScenario judges it against that
-  // line's own PO (poForLine), which the panel shows too.
-  const preview = evaluateScenario(previewState, {
-    lineId: parsed.lineId,
-    shocks: combinedShocks,
-    todayDate: todayUtcDate(),
-  });
+  // line's own PO (poForLine), which the panel shows too. The same evaluation feeds the dashboard part.
+  const evaluation = evaluateScenarioSafely(previewState, { lineId: parsed.lineId, shocks: combinedShocks });
+  const preview = evaluation.evalResult;
   const dashboard = buildDashboardPayload(previewState, projects, {
     lineId: parsed.lineId,
     shocks: combinedShocks,
     siteUrl,
+    evaluation,
   });
   const labels = issue.fields.labels ?? [];
   const isPoIssue = isLinePulsePoIssue(state, issue);
@@ -636,11 +798,16 @@ resolver.define<{ issueKey?: string; lineId?: string; currency?: string }>(
     const state = await loadPlantState();
     const issueKey =
       payload?.issueKey ?? (context as { extension?: { issue?: { key?: string } } })?.extension?.issue?.key;
-    const posted = await postHandoverComment(state, {
-      issueKey,
-      lineId: payload?.lineId,
-      currency: payload?.currency,
-    });
+    let posted: Awaited<ReturnType<typeof postHandoverComment>>;
+    try {
+      posted = await postHandoverComment(state, {
+        issueKey,
+        lineId: payload?.lineId,
+        currency: payload?.currency,
+      });
+    } catch (err) {
+      throw handoverEngineRefusal(state, payload?.lineId, err) ?? err;
+    }
     const projects = await listJiraProjects();
     return {
       ...buildDashboardPayload(state, projects),
@@ -726,13 +893,24 @@ resolver.define<{
 
   // A call the plant state could not hold is refused before its Jira issue is created: a dry run on a
   // copy, under a placeholder key at least as long as the real one, checks the size the alert would save.
-  await processDisruptionIssue(
-    JSON.parse(JSON.stringify(state)) as PlantState,
-    { key: `${projectKey}-99999999`, ...floorCallIssue },
-    todayUtcDate(),
-    undefined,
-    { dryRun: true, action: 'This floor call', note: 'No Jira issue was created and no comment was posted.' }
-  );
+  // A call the rebalance engine cannot take on this line is refused there too, with a short message.
+  try {
+    await processDisruptionIssue(
+      JSON.parse(JSON.stringify(state)) as PlantState,
+      { key: `${projectKey}-99999999`, ...floorCallIssue },
+      todayUtcDate(),
+      undefined,
+      { dryRun: true, action: 'This floor call', note: 'No Jira issue was created and no comment was posted.' }
+    );
+  } catch (err) {
+    if (err instanceof PlantStateTooLargeError) {
+      throw err;
+    }
+    logError(`floor call on ${line.id} refused: ${errorLogDetail(err)}`);
+    throw new Error(
+      `This floor call was not dispatched: LinePulse could not rebalance ${line.name} with it (${shortErrorText(err)}). No Jira issue was created. Clear a shock on this line or click Reset, then try again.`
+    );
+  }
 
   const created = await createJiraIssue({
     projectKey,
@@ -741,12 +919,24 @@ resolver.define<{
     labels,
   });
 
-  const processed = await processDisruptionIssue(state, { key: created.key, ...floorCallIssue }, todayUtcDate());
-  state = processed.state;
+  // The issue exists now: a failure to process it is a warning (Sync can pick it up), never an error
+  // that would invite a second, duplicate floor call.
+  let processWarnings: string[];
+  try {
+    const processed = await processDisruptionIssue(state, { key: created.key, ...floorCallIssue }, todayUtcDate());
+    state = processed.state;
+    processWarnings = processed.commentWarnings;
+  } catch (err) {
+    logError(`floor call ${created.key} could not be processed: ${errorLogDetail(err)}`);
+    processWarnings = [
+      `LinePulse could not process ${created.key} (${shortErrorText(err)}); click Sync Jira Issues to try again`,
+    ];
+    state = await loadPlantState();
+  }
 
   return {
     ...buildDashboardPayload(state, projects, { siteUrl: extractSiteUrl(context) }),
-    actionNotice: `Dispatched ${created.key} to ${deptName} (${slaText}) — off-standard delay attributed & U-line rebalance ready.${formatCommentWarnings(processed.commentWarnings)}`,
+    actionNotice: `Dispatched ${created.key} to ${deptName} (${slaText}) — off-standard delay attributed & U-line rebalance ready.${formatCommentWarnings(processWarnings)}`,
   };
 });
 
@@ -768,15 +958,23 @@ resolver.define<{ projectKey?: string }>('syncJiraIssues', async ({ payload, con
   // comment is posted; Sync goes on from the last saved state, so the Done / deleted issues below can
   // still be cleared (which frees room).
   const notSavedKeys: string[] = [];
-  const reloadAfterRefusal = async (err: unknown, issueKey: string): Promise<void> => {
-    if (!(err instanceof PlantStateTooLargeError)) {
-      throw err;
+  // Any other failure of one issue (e.g. the rebalance engine throwing on its shocks) skips that issue
+  // only: it is written to the Forge log, named in the notice's warning, and Sync goes on with the
+  // others from the last saved state (nothing of the failed issue is saved).
+  const reloadAfterRefusal = async (err: unknown, issueKey: string, outcome: string): Promise<void> => {
+    if (err instanceof PlantStateTooLargeError) {
+      notSavedKeys.push(issueKey);
+    } else {
+      logError(`Sync could not process ${issueKey}: ${errorLogDetail(err)}`);
+      warnings.push(`could not process ${issueKey} (${shortErrorText(err)}); ${outcome}`);
     }
-    notSavedKeys.push(issueKey);
     state = await loadPlantState();
     state.selectedProjectKey = projectKey;
   };
   for (const issue of issues) {
+    // Worded before the call (which may change the in-memory state before it fails): an issue LinePulse
+    // already tracks keeps its last saved shocks when it fails, a new one is not tracked.
+    const failedOutcome = openIssueNotProcessedOutcome(state, issue.key);
     let result: Awaited<ReturnType<typeof processDisruptionIssue>>;
     try {
       result = await processDisruptionIssue(
@@ -792,7 +990,7 @@ resolver.define<{ projectKey?: string }>('syncJiraIssues', async ({ payload, con
         today
       );
     } catch (err) {
-      await reloadAfterRefusal(err, issue.key);
+      await reloadAfterRefusal(err, issue.key, failedOutcome);
       continue;
     }
     // Count an alert only when a comment actually reached Jira (a failed post is a warning, not an alert).
@@ -832,7 +1030,7 @@ resolver.define<{ projectKey?: string }>('syncJiraIssues', async ({ payload, con
       try {
         cleared = await processDisruptionIssue(state, { key: trackedKey, summary, isDone: shouldClear, isDeleted }, today);
       } catch (err) {
-        await reloadAfterRefusal(err, trackedKey);
+        await reloadAfterRefusal(err, trackedKey, 'its station hold stays until a later Sync clears it');
         continue;
       }
       if (cleared.handled) {

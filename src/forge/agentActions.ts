@@ -16,7 +16,7 @@ import {
 import { buildRiskAlertComment, computeIssueShockHash, processDisruptionIssue } from './eventTriggers';
 import { getJiraIssue, isIssueStatusDone, logJiraFailure, postIssueComment, tryPostComment } from './jiraContext';
 import { buildHandoverAdf, buildRebalanceAppliedAdf, buildRiskAlertAdf } from './richAdf';
-import { parseJiraIssueToShocks } from './shockParser';
+import { computeAlertHash, parseJiraIssueToShocks } from './shockParser';
 import {
   assertPlantStateFits,
   assertValidCutoffDate,
@@ -31,6 +31,7 @@ import {
   recomputeLineShocks,
   recordCommentCooldown,
   savePlantState,
+  seededPoIssueKeyForLine,
   setActiveLine,
   setBaselineAssignments,
   type PlantState,
@@ -335,24 +336,49 @@ export async function commitLineRebalance(
 
   const commentedIssueKeys: string[] = [];
   const commentWarnings: string[] = [];
+  // The seeded PO issue gets the plan only for the line it was seeded for (it cites that line's own PO),
+  // also when Apply was started from it; a line without one posts only to the issue Apply came from.
+  const poIssueKey = seededPoIssueKeyForLine(state, line.id);
+  const otherLinePoIssueKey = state.seeded?.poIssueKey !== poIssueKey ? state.seeded?.poIssueKey : undefined;
   const targets = Array.from(
-    new Set([state.seeded?.poIssueKey, options.issueKey?.trim()].filter((k): k is string => Boolean(k)))
+    new Set(
+      [poIssueKey, options.issueKey?.trim()].filter(
+        (k): k is string => Boolean(k) && k !== otherLinePoIssueKey
+      )
+    )
   );
   const shockSignature = buildShockSignature(shocks);
   // The PO issue's cooldown is per line, like its trigger alert dedupe.
   const cooldownKeyOf = (key: string) => (key === state.seeded?.poIssueKey ? poAlertKey(key, line.id) : key);
+  // Once the plan is posted to the PO issue, its alert dedupe hash is the committed line's, so the next
+  // Sync does not post the same line state to it again as a zero-gain alert.
+  const poAlertHash =
+    poIssueKey && targets.includes(poIssueKey)
+      ? computeAlertHash(state.lines[idx]!, shocks, poForLine(state, line.id))
+      : undefined;
   // Fail before any comment is posted when the new state could not be saved (KVS value size limit);
   // the caller's state object is left changed, so callers discard it (each request loads its own).
   assertPlantStateFits(
     state,
     `Apply Rebalance on ${line.name}`,
-    targets.reduce((n, key) => n + cooldownKeyOf(key).length + shockSignature.length + 32, 0),
+    targets.reduce(
+      (n, key) =>
+        n +
+        cooldownKeyOf(key).length +
+        shockSignature.length +
+        32 +
+        (key === poIssueKey && poAlertHash ? poAlertKey(key, line.id).length + poAlertHash.length + 8 : 0),
+      0
+    ),
     'No Jira comment was posted.'
   );
   const nowMs = Date.now();
   for (const key of targets) {
     if (await tryPostComment(postIssueComment, key, commentParagraphs, appliedAdf, commentWarnings)) {
       recordCommentCooldown(state, cooldownKeyOf(key), shockSignature, nowMs);
+      if (key === poIssueKey && poAlertHash) {
+        state.lastAlertHashes[poAlertKey(key, line.id)] = poAlertHash;
+      }
       commentedIssueKeys.push(key);
     }
   }
@@ -437,9 +463,11 @@ export async function rovoGetPoStatus(payload?: ActionRequestPayload, context?: 
       recommendedMoveCount: evalResult.plan.moves.length,
       recommendedMoves: evalResult.plan.moves.map((m) => m.reason),
     },
-    linkedJiraIssues: state.seeded
-      ? { poIssueKey: state.seeded.poIssueKey, shockIssueKey: state.seeded.shockIssueKey }
-      : null,
+    // Only the issues seeded for this line (or a seed that predates per-line seeding).
+    linkedJiraIssues:
+      state.seeded && seededPoIssueKeyForLine(state, evalResult.line.id)
+        ? { poIssueKey: state.seeded.poIssueKey, shockIssueKey: state.seeded.shockIssueKey }
+        : null,
   };
 }
 
@@ -653,9 +681,16 @@ export async function postHandoverComment(
   state: PlantState,
   options: { issueKey?: string; lineId?: string; currency?: string } = {}
 ) {
-  const targetKey = asTrimmedString(options.issueKey) ?? state.seeded?.poIssueKey;
+  // Default target: the seeded Export PO issue, but only for the line it was seeded for, so a
+  // handover never lands on another line's PO issue.
+  const handoverLineId = asTrimmedString(options.lineId) ?? state.activeLineId;
+  const targetKey = asTrimmedString(options.issueKey) ?? seededPoIssueKeyForLine(state, handoverLineId) ?? undefined;
   if (!targetKey) {
-    throw new Error('Seed a Jira demo or select an issue first before posting Shift Handover.');
+    throw new Error(
+      state.seeded?.poIssueKey
+        ? 'This line has no seeded Export PO issue. Click Seed Jira Demo on this line, or post the handover from the issue panel of one of its Jira issues.'
+        : 'Seed a Jira demo or select an issue first before posting Shift Handover.'
+    );
   }
   const brief = buildHandoverBriefData(state, { lineId: options.lineId, currency: options.currency });
   const fx = state.payroll.fxLkrPerUsd;
@@ -725,7 +760,8 @@ export async function rovoApplyRebalance(payload?: ActionRequestPayload, context
 
 /**
  * Rovo/MCP Action 5: Analyze a Jira disruption work item and post a deterministic risk + rebalance
- * plan onto that issue (and linked Export PO), bypassing dedupe when explicitly requested by a user/agent.
+ * plan onto that issue (and the Export PO issue seeded for its line), bypassing dedupe when explicitly
+ * requested by a user/agent.
  * Refuses a Done issue and an issue that is neither a floor disruption nor the Export PO issue.
  */
 export async function rovoPostIssuePlan(payload?: ActionRequestPayload, context?: ActionRuntimeContext) {
@@ -783,8 +819,12 @@ export async function rovoPostIssuePlan(payload?: ActionRequestPayload, context?
     };
   }
 
-  // The issue's own line (for the PO issue: the line its text names, else the active line) and its PO.
-  const evalResult = evaluateScenario(triggerResult.state, { lineId: parsed.lineId });
+  // The issue's own line (for the seeded PO issue: the line it was seeded for, else the line its text
+  // names, else the active line) and its PO.
+  const seeded = triggerResult.state.seeded;
+  const planLineId =
+    !parsed.isDisruption && seeded?.lineId && issue.key === seeded.poIssueKey ? seeded.lineId : parsed.lineId;
+  const evalResult = evaluateScenario(triggerResult.state, { lineId: planLineId });
   const alertParams = {
     triggerIssueKey: issue.key,
     lineName: evalResult.line.name,
@@ -800,8 +840,14 @@ export async function rovoPostIssuePlan(payload?: ActionRequestPayload, context?
   const commentLines = buildRiskAlertComment(alertParams);
   const alertAdf = buildRiskAlertAdf(alertParams);
 
+  // The seeded PO issue gets the plan only for the line it was seeded for (it cites that line's own PO);
+  // as the issue itself, its plan is about that line too (planLineId).
   const targets = Array.from(
-    new Set([issue.key, triggerResult.state.seeded?.poIssueKey].filter((k): k is string => Boolean(k)))
+    new Set(
+      [issue.key, seededPoIssueKeyForLine(triggerResult.state, evalResult.line.id)].filter((k): k is string =>
+        Boolean(k)
+      )
+    )
   ).filter((k) => !alreadyCommented.includes(k));
   const shockSignature = buildShockSignature(evalResult.shocks);
   const nowMs = Date.now();

@@ -26,6 +26,90 @@ const cutoffInputBounds = (() => {
   return { min: shift(-30), max: shift(366) };
 })();
 
+const WARNING_BANNER_STYLE = { background: '#fffae6', color: '#974f0c', borderColor: '#ffe380' };
+
+/**
+ * The card shown when the first load fails. On the dashboard (`onReset` given) it offers the toolbar's
+ * two-click Reset, so a plant state the dashboard cannot load can still be reset.
+ */
+export function LoadErrorCard({ error, busy = false, resetArmed = false, onReset }) {
+  return (
+    <div className="lp-shell">
+      <div className="lp-card">
+        <div className="lp-error">{error}</div>
+        {onReset && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginTop: '10px' }}>
+            <button
+              type="button"
+              className={`lp-btn ${resetArmed ? 'lp-btn-danger' : ''}`}
+              disabled={busy}
+              onClick={onReset}
+              title="Resets the demo state and deletes the seeded LinePulse Jira issues (needs a second click)"
+            >
+              {resetArmed ? 'Click again to reset' : 'Reset'}
+            </button>
+            <span className="lp-kpi-sub">
+              LinePulse could not load its data. Reset starts again from the demo lines (custom GSD styles are removed).
+            </span>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** Shocks the rebalance engine failed on, left out of the payload's figures (empty normally). */
+export function skippedShocksOf(data) {
+  return Array.isArray(data?.skippedShocks) ? data.skippedShocks : [];
+}
+
+/**
+ * Step 2's chip state, built from ALL the line's stored shocks: those in the figures (data.shocks) and
+ * those the rebalance engine failed on (skippedShocks). So a left-out shock's chip stays lit and a
+ * click on it clears it, and toggling any other chip keeps it in the list sent to runCustomSimulation.
+ */
+export function floorShockChips(data) {
+  const allShocks = (Array.isArray(data?.shocks) ? data.shocks : []).concat(skippedShocksOf(data));
+  const absentSet = new Set(allShocks.filter((s) => s.type === 'ABSENT').map((s) => s.operatorId));
+  // Any MACHINE_DOWN shock (full or timed) is removed by a chip click; only full-shift downs light the chip red.
+  const downSet = new Set(allShocks.filter((s) => s.type === 'MACHINE_DOWN').map((s) => s.machineId));
+  const { fullDown, stopMin } = splitMachineDowntime(allShocks, data?.activeLine?.shiftMinutes || 480);
+  return {
+    allShocks,
+    absentSet,
+    fullDownSet: fullDown,
+    stopMinByMachine: stopMin,
+    /** The shock list with the operator's absence toggled. */
+    withAbsentToggled: (operatorId) =>
+      absentSet.has(operatorId)
+        ? allShocks.filter((s) => !(s.type === 'ABSENT' && s.operatorId === operatorId))
+        : [...allShocks, { type: 'ABSENT', operatorId }],
+    /** The shock list with the machine's breakdown toggled. */
+    withMachineDownToggled: (machineId) =>
+      downSet.has(machineId)
+        ? allShocks.filter((s) => !(s.type === 'MACHINE_DOWN' && s.machineId === machineId))
+        : [...allShocks, { type: 'MACHINE_DOWN', machineId }],
+  };
+}
+
+/**
+ * The Handover tab on the dashboard. While the engine leaves shocks out, posting the sheet is off: it
+ * would leave them out too (the server refuses it as well; the warning banner above names them).
+ */
+export function DashboardHandoverTab({ data, busy, ...props }) {
+  return <HandoverTab data={data} busy={busy || skippedShocksOf(data).length > 0} {...props} />;
+}
+
+/** The dashboard's amber banner for the payload's engineWarning (nothing when there is none). */
+export function EngineWarningBanner({ text }) {
+  if (!text) return null;
+  return (
+    <div className="lp-banner" role="alert" style={WARNING_BANNER_STYLE}>
+      <span>{text}</span>
+    </div>
+  );
+}
+
 function App() {
   const [data, setData] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -190,12 +274,39 @@ function App() {
     };
   }, []);
 
+  // Two-step Reset (no window.confirm in the Forge iframe): the first click arms it for 5 s. The toolbar
+  // and the load-error card both use it.
+  const handleResetClick = () => {
+    if (resetTimerRef.current) {
+      clearTimeout(resetTimerRef.current);
+      resetTimerRef.current = null;
+    }
+    if (!resetArmed) {
+      setResetArmed(true);
+      resetTimerRef.current = setTimeout(() => {
+        resetTimerRef.current = null;
+        setResetArmed(false);
+      }, 5000);
+      return;
+    }
+    setResetArmed(false);
+    callAction('resetDemoScenario', undefined, false, true);
+  };
+
   if (!data) {
+    if (error) {
+      return (
+        <LoadErrorCard
+          error={error}
+          busy={busy}
+          resetArmed={resetArmed}
+          onReset={isIssuePanel ? undefined : handleResetClick}
+        />
+      );
+    }
     return (
       <div className="lp-shell">
-        <div className="lp-card">
-          {error ? <div className="lp-error">{error}</div> : 'Loading LinePulse Execution Twin...'}
-        </div>
+        <div className="lp-card">Loading LinePulse Execution Twin...</div>
       </div>
     );
   }
@@ -244,6 +355,9 @@ function App() {
   } = data;
 
   const { plan, afterEconomics, economicsDiff, afterPoRisk } = rebalancePreview;
+  // Shocks the rebalance engine failed on: the figures leave them out (engineWarning says so), so
+  // Apply Rebalance (and posting the handover sheet) stays off until they are cleared.
+  const engineBlocked = skippedShocksOf(data).length > 0;
   const fx = payroll.fxLkrPerUsd;
   const effectiveNaive = naiveFix || (plan && plan.naiveFix ? { ...plan.naiveFix, poRisk: afterPoRisk } : null);
   const effectiveSupervisor =
@@ -267,44 +381,16 @@ function App() {
     plan.naiveFix &&
     (plan.naiveFix.moves.length > 0 || Math.abs(plan.after.sim.outputPerHour - baseline.sim.outputPerHour) > 0.05);
 
-  // Two-step Reset (no window.confirm in the Forge iframe): the first click arms it for 5 s.
-  const handleResetClick = () => {
-    if (resetTimerRef.current) {
-      clearTimeout(resetTimerRef.current);
-      resetTimerRef.current = null;
-    }
-    if (!resetArmed) {
-      setResetArmed(true);
-      resetTimerRef.current = setTimeout(() => {
-        resetTimerRef.current = null;
-        setResetArmed(false);
-      }, 5000);
-      return;
-    }
-    setResetArmed(false);
-    callAction('resetDemoScenario', undefined, false, true);
-  };
-
-  const absentSet = new Set(shocks.filter((s) => s.type === 'ABSENT').map((s) => s.operatorId));
-  // Any MACHINE_DOWN shock (full or timed) is removed by a chip click; only full-shift downs light the chip red.
-  const downSet = new Set(shocks.filter((s) => s.type === 'MACHINE_DOWN').map((s) => s.machineId));
-  const { fullDown: fullDownSet, stopMin: stopMinByMachine } = splitMachineDowntime(
-    shocks,
-    activeLine.shiftMinutes || 480
-  );
+  // The chips show (and toggle) every stored shock, also those the engine failed on (skippedShocks).
+  const chips = floorShockChips(data);
+  const { absentSet, fullDownSet, stopMinByMachine } = chips;
 
   const toggleAbsent = (operatorId) => {
-    const next = absentSet.has(operatorId)
-      ? shocks.filter((s) => !(s.type === 'ABSENT' && s.operatorId === operatorId))
-      : [...shocks, { type: 'ABSENT', operatorId }];
-    callAction('runCustomSimulation', { lineId: activeLineId, shocks: next });
+    callAction('runCustomSimulation', { lineId: activeLineId, shocks: chips.withAbsentToggled(operatorId) });
   };
 
   const toggleMachineDown = (machineId) => {
-    const next = downSet.has(machineId)
-      ? shocks.filter((s) => !(s.type === 'MACHINE_DOWN' && s.machineId === machineId))
-      : [...shocks, { type: 'MACHINE_DOWN', machineId }];
-    callAction('runCustomSimulation', { lineId: activeLineId, shocks: next });
+    callAction('runCustomSimulation', { lineId: activeLineId, shocks: chips.withMachineDownToggled(machineId) });
   };
 
   const loadSampleDisruption = () => {
@@ -516,14 +602,14 @@ function App() {
           >
             Test Sample Disruption
           </button>
-          {shocks.length > 0 && (
+          {chips.allShocks.length > 0 && (
             <button
               type="button"
               className="lp-btn"
               disabled={busy}
               onClick={clearShocks}
             >
-              Clear Shocks ({shocks.length})
+              Clear Shocks ({chips.allShocks.length})
             </button>
           )}
         </div>
@@ -535,13 +621,14 @@ function App() {
           className="lp-banner"
           style={
             actionNotice.includes('Warning:')
-              ? { background: '#fffae6', color: '#974f0c', borderColor: '#ffe380' }
+              ? WARNING_BANNER_STYLE
               : { background: '#e3fcef', color: '#006644', borderColor: '#abf5d1' }
           }
         >
           <span>{actionNotice}</span>
         </div>
       )}
+      <EngineWarningBanner text={data.engineWarning} />
 
       {seeded && (
         <div className="lp-banner">
@@ -585,7 +672,7 @@ function App() {
       </div>
 
       {activeTab === 'handover' ? (
-        <HandoverTab
+        <DashboardHandoverTab
           data={data}
           busy={busy}
           onOpenFloorSheet={() => openFloorSheet('after')}
@@ -1016,7 +1103,7 @@ function App() {
                     What-If Floor Shocks (Attendance &amp; Machines)
                     <InfoTip term="shocks" />
                   </span>
-                  <span className="lp-badge lp-badge-amber">{shocks.length} active</span>
+                  <span className="lp-badge lp-badge-amber">{chips.allShocks.length} active</span>
                 </div>
 
                 <div className="lp-kpi-label">
@@ -1104,7 +1191,8 @@ function App() {
                   </span>
                   <button
                     className="lp-btn lp-btn-success"
-                    disabled={busy || plan.moves.length === 0 || plan.after.sim.outputPerHour <= 0}
+                    disabled={busy || engineBlocked || plan.moves.length === 0 || plan.after.sim.outputPerHour <= 0}
+                    title={engineBlocked ? 'Clear the shocks named in the warning above first.' : undefined}
                     onClick={() => callAction('applyRebalance')}
                   >
                     Apply Rebalance

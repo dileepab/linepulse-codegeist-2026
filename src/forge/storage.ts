@@ -128,6 +128,20 @@ export function poAlertKey(poIssueKey: string, lineId: string): string {
   return `${poIssueKey}@${lineId}`;
 }
 
+/**
+ * The seeded Export PO issue that alerts, recoveries and Apply plans about `lineId` go to: the seeded PO
+ * issue only for the line it was seeded for (it cites that line's own PO), or for every line when the
+ * seed predates the stored line (`seeded.lineId` absent). Null for any other line, which posts only to
+ * its own disruption issue.
+ */
+export function seededPoIssueKeyForLine(state: PlantState, lineId: string): string | null {
+  const seeded = state.seeded;
+  if (!seeded?.poIssueKey) {
+    return null;
+  }
+  return !seeded.lineId || seeded.lineId === lineId ? seeded.poIssueKey : null;
+}
+
 /** Checks whether an automated trigger comment for (issueKey, shockSignature) is in its 2-min cooldown window. */
 export function isWithinCommentCooldown(
   state: PlantState,
@@ -516,6 +530,20 @@ export async function loadPlantState(
         existing.lines.push(cloneJson(presetLine));
         dirty = true;
       }
+    }
+    // Before each line kept its own PO (no `poByLine` yet), the one PO stayed on Line A while Line B or
+    // C was active, and an Order Qty typed there was stored on it. It belongs to the active line when
+    // that line has the PO's style: re-homed there, so the typed quantity stays where it was typed.
+    const activeLine = existing.lines.find((l) => l.id === existing.activeLineId);
+    if (
+      !existing.poByLine &&
+      existing.po &&
+      activeLine &&
+      existing.po.lineId !== activeLine.id &&
+      activeLine.style?.styleId === existing.po.styleId
+    ) {
+      existing.po = { ...existing.po, lineId: activeLine.id };
+      dirty = true;
     }
     if (existing.po && existing.po.lineId.startsWith('line-gsd-')) {
       const targetPreset = presetById.get(existing.po.lineId);

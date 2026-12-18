@@ -91,6 +91,34 @@ function cloneLineWithAssignments(line: ProductionLine, assignments: Assignment[
   };
 }
 
+/** The share limit validateLine applies: a machine or an operator is booked for at most 100% of the shift. */
+const MAX_BOOKED_SHARE = 1.0001;
+
+/**
+ * True when a trial plan books no machine and no operator above 100% of the shift and gives no
+ * operator the same operation twice: the share rules validateLine enforces, summed in the same order.
+ * The optimizer skips a trial plan that breaks them instead of passing it to computeCapacity, which
+ * would throw ('Machine "X" is assigned more than once'), so a recommended plan never double-books a machine.
+ */
+function withinShareLimits(assignments: Assignment[]): boolean {
+  const machineTotals = new Map<string, number>();
+  const operatorTotals = new Map<string, number>();
+  const operatorOperations = new Set<string>();
+  for (const a of assignments) {
+    const share = a.share ?? 1;
+    if (!Number.isFinite(share) || share <= 0 || share > MAX_BOOKED_SHARE) return false;
+    const pairKey = `${a.operatorId}::${a.operationId}`;
+    if (operatorOperations.has(pairKey)) return false;
+    operatorOperations.add(pairKey);
+    const operatorTotal = (operatorTotals.get(a.operatorId) ?? 0) + share;
+    const machineTotal = (machineTotals.get(a.machineId) ?? 0) + share;
+    if (operatorTotal > MAX_BOOKED_SHARE || machineTotal > MAX_BOOKED_SHARE) return false;
+    operatorTotals.set(a.operatorId, operatorTotal);
+    machineTotals.set(a.machineId, machineTotal);
+  }
+  return true;
+}
+
 function findLowestFreeMachine(
   line: ProductionLine,
   machineType: MachineType,
@@ -181,6 +209,8 @@ function supervisorRuleOfThumb(
       const nextAssignments = assignments
         .filter((a) => a.operatorId !== candidate.id)
         .concat({ operatorId: candidate.id, operationId: targetOpId, machineId });
+      // The candidate's own machine counts as free; skip the move if someone else still shares it.
+      if (!withinShareLimits(nextAssignments)) continue;
       if (requireGainOver !== null) {
         const trial = computeCapacity(cloneLineWithAssignments(line, nextAssignments), effective);
         if (trial.linePiecesPerHour <= requireGainOver + 0.5) continue;
@@ -464,6 +494,10 @@ export function rebalance(
           operationId: bottleneckId,
           machineId: freeMachineId,
         });
+      // The candidate's own machine counts as free; skip the move if someone else still shares it.
+      if (!withinShareLimits(nextAssignments)) {
+        continue;
+      }
 
       const trialCap = computeCapacity(cloneLineWithAssignments(line, nextAssignments), effective);
       const trialRates = sortedRates(trialCap);
@@ -705,6 +739,12 @@ export function rebalance(
               machineId: targetMachineId,
               share: targetShare,
             });
+          // The checks above cover the candidate and the target machine only. Rescaling the candidate's
+          // own shares to fill (1 - targetShare) raises them when the candidate had idle time (scale > 1,
+          // e.g. 0.3 -> 0.899), so a machine they share with other operators could go above 100%.
+          if (!withinShareLimits(nextAssignments)) {
+            continue;
+          }
 
           const trialCap = computeCapacity(cloneLineWithAssignments(line, nextAssignments), effective);
           const trialBottleneckRate = trialCap.perOperation[bottleneckId]?.piecesPerHour ?? 0;

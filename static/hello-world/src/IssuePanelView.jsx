@@ -46,7 +46,15 @@ export default function IssuePanelView({
   const opNameById = new Map((data.activeLine?.style?.operations || []).map((o) => [o.id, o.name]));
   const opLabel = (id) => (id ? opNameById.get(id) || id : '—');
   const isDone = Boolean(ctx.isDone);
-  const doneTitle = isDone ? `${issueKey} is Done: its station hold is already cleared.` : undefined;
+  // Shocks the rebalance engine failed on are left out of the figures (data.engineWarning says so):
+  // Analyze, Apply and the handover sheet would fail on them (or leave them out), so they stay off.
+  const engineBlocked = Array.isArray(data.skippedShocks) && data.skippedShocks.length > 0;
+  const engineBlockedTitle = 'LinePulse cannot rebalance this line with all its shocks: see the warning above.';
+  const doneTitle = isDone
+    ? `${issueKey} is Done: its station hold is already cleared.`
+    : engineBlocked
+      ? engineBlockedTitle
+      : undefined;
 
   return (
     <div className="lp-shell lp-issue-shell">
@@ -119,6 +127,15 @@ export default function IssuePanelView({
           {actionNotice}
         </div>
       )}
+      {data.engineWarning && (
+        <div
+          className="lp-badge lp-badge-amber"
+          role="alert"
+          style={{ display: 'block', padding: '8px 12px', marginBottom: '10px', textTransform: 'none' }}
+        >
+          {data.engineWarning}
+        </div>
+      )}
 
       <div className="lp-kpis" style={{ gridTemplateColumns: 'repeat(3, minmax(0, 1fr))' }}>
         <div className="lp-card">
@@ -183,7 +200,7 @@ export default function IssuePanelView({
             <button
               type="button"
               className="lp-btn lp-btn-primary"
-              disabled={busy || isDone}
+              disabled={busy || isDone || engineBlocked}
               title={doneTitle}
               onClick={() => onPostPlan(issueKey)}
             >
@@ -192,7 +209,7 @@ export default function IssuePanelView({
             <button
               type="button"
               className="lp-btn lp-btn-success"
-              disabled={busy || isDone || ctx.moves.length === 0}
+              disabled={busy || isDone || engineBlocked || ctx.moves.length === 0}
               title={doneTitle}
               onClick={() => onApplyRebalance(issueKey, ctx.lineId)}
             >
@@ -201,7 +218,8 @@ export default function IssuePanelView({
             <button
               type="button"
               className="lp-btn"
-              disabled={busy}
+              disabled={busy || engineBlocked}
+              title={engineBlocked ? engineBlockedTitle : undefined}
               onClick={() => onPostHandover(issueKey, ctx.lineId)}
             >
               Post Handover Sheet

@@ -279,9 +279,42 @@ export async function searchOpenProjectIssues(projectKey: string): Promise<JiraI
   return data.issues ?? [];
 }
 
-/** Best-effort deletion of seeded issues during Reset on behalf of the authenticated user. */
-export async function deleteIssueIfExists(issueKey: string): Promise<void> {
-  await asUser().requestJira(route`/rest/api/3/issue/${issueKey}`, {
-    method: 'DELETE',
-  });
+/** The result of deleteIssueIfExists: `status` is Jira's HTTP status (absent when the request failed). */
+export interface DeleteIssueResult {
+  ok: boolean;
+  status?: number;
+}
+
+/**
+ * Deletes a seeded issue during Reset / re-seed on behalf of the authenticated user. A 2xx (Jira
+ * answers 204) or a 404 (already deleted or not visible) is success. Any other status (e.g. 403: no
+ * delete permission) or a failed request is written to the Forge log and returned as `ok: false`, so
+ * the caller can tell the user which issues are still open. Never throws.
+ */
+export async function deleteIssueIfExists(issueKey: string): Promise<DeleteIssueResult> {
+  try {
+    const res = await asUser().requestJira(route`/rest/api/3/issue/${issueKey}`, {
+      method: 'DELETE',
+    });
+    if (res.ok || res.status === 404) {
+      return { ok: true, status: res.status };
+    }
+    const errText = await res.text().catch(() => '');
+    logJiraFailure(
+      `could not delete ${issueKey}`,
+      new JiraHttpError(`Failed to delete Jira issue ${issueKey} (${res.status}): ${errText}`, res.status)
+    );
+    return { ok: false, status: res.status };
+  } catch (err) {
+    logJiraFailure(`could not delete ${issueKey}`, err);
+    return { ok: false };
+  }
+}
+
+/** Why Jira did not delete an issue, for a notice: "no permission", "Jira returned 500" or "request failed". */
+export function deleteFailureReason(status?: number): string {
+  if (status === 401 || status === 403) {
+    return 'no permission';
+  }
+  return status ? `Jira returned ${status}` : 'request failed';
 }

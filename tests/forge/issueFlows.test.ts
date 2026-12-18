@@ -791,19 +791,29 @@ describe('issue flows: best-effort comments, baseline restore, Done issues, dedu
       );
     });
 
-    it('a Done recovery the state could not hold posts nothing and keeps the station hold', async () => {
+    it('a Done recovery that does not fit in full still clears the station hold, without its trigger-log event', async () => {
       await call('dispatchFloorCall', { callType: 'MECHANIC', lineId: LINE_A.id, machineId: 'M-OL-02' });
       mocks.comments.length = 0;
       setIssue('GP-12', mocks.jiraIssues.get('GP-12')!.fields.summary as string, { done: true });
-      const before = leaveRoom(0);
+      leaveRoom(0);
+      const eventsBefore = mocks.getState()!.recentEvents.map((e) => e.id);
+      const warn = vi.spyOn(con as unknown as { warn: (...a: unknown[]) => void }, 'warn').mockImplementation(
+        () => undefined
+      );
 
       await handleJiraIssueTrigger({ issue: { key: 'GP-12' } });
 
-      expect(mocks.comments).toEqual([]);
-      expect(JSON.stringify(mocks.getState())).toBe(before);
-      expect(logged(error)[0]).toMatch(
-        NOT_SAVED('\\[LinePulse\\] trigger for GP-12: The LinePulse recovery of GP-12', 'No Jira comment was posted\\.')
+      const saved = mocks.getState()!;
+      expect(Object.values(saved.issueShocksByLine!).some((byIssue) => byIssue['GP-12'])).toBe(false);
+      expect(saved.shocksByLine[LINE_A.id]).toEqual([]);
+      expect(saved.recentEvents.map((e) => e.id)).toEqual(eventsBefore);
+      expect(plantStateSizeBytes(saved)).toBeLessThanOrEqual(PLANT_STATE_MAX_BYTES);
+      expect(commentKeys()).toEqual(['GP-1', 'GP-12']);
+      expect(logged(error)).toEqual([]);
+      expect(logged(warn)[0]).toContain(
+        'The LinePulse recovery of GP-12 was saved without its trigger-log entry: the LinePulse plant data is close to the Forge storage limit'
       );
+      warn.mockRestore();
     });
 
     it('Sync posts nothing for a refused issue, still drops a deleted one, and alerts once there is room', async () => {

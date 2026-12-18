@@ -33,6 +33,7 @@ import {
   recomputeLineShocks,
   recordCommentCooldown,
   savePlantState,
+  seededPoIssueKeyForLine,
   setActiveLine,
   shockKey,
   type PlantState,
@@ -55,7 +56,43 @@ export interface JiraIssueEventPayload {
   };
 }
 
-function formatShockList(shocks: ShockEvent[]): string {
+/**
+ * A short one-line text of an error for a notice or the trigger log: the first line of its message
+ * (never a stack), without a trailing period, cut to 160 characters.
+ */
+export function shortErrorText(err: unknown): string {
+  const raw = err instanceof Error ? err.message : String(err);
+  const firstLine = (raw.split('\n')[0] ?? '').trim().replace(/\.+$/, '');
+  const text = firstLine || (err instanceof Error ? err.name : 'unknown error');
+  return text.length > 160 ? `${text.slice(0, 157)}...` : text;
+}
+
+/** An error's detail for the Forge log: its stack when there is one, else its message. */
+export function errorLogDetail(err: unknown): string {
+  return err instanceof Error ? (err.stack ?? err.message) : String(err);
+}
+
+/** True when LinePulse holds shocks of this issue on some line (Sync or a trigger tracked it). */
+export function isIssueTracked(state: PlantState, issueKey: string): boolean {
+  return Object.values(state.issueShocksByLine ?? {}).some((byIssue) => (byIssue[issueKey]?.length ?? 0) > 0);
+}
+
+/**
+ * The end of the warning for an open issue LinePulse could not process (nothing of the failed call is
+ * saved; `state` is the stored state): an issue LinePulse already tracks keeps its last saved shocks,
+ * a new one is not tracked.
+ */
+export function openIssueNotProcessedOutcome(state: PlantState, issueKey: string): string {
+  return isIssueTracked(state, issueKey)
+    ? 'LinePulse keeps its last saved shocks (this update was not saved)'
+    : 'its shocks were not saved';
+}
+
+/** poRiskStatus of a trigger-log event for an issue LinePulse could not process. */
+const NOT_PROCESSED_STATUS = 'NOT PROCESSED';
+
+/** "Absent: op-09 | Machine Down: M-OL-02" for comments, notices and warnings. */
+export function formatShockList(shocks: ShockEvent[]): string {
   if (shocks.length === 0) {
     return 'None';
   }
@@ -216,7 +253,8 @@ export function buildRecoveryComment(params: {
 
 /**
  * Runs simulation + rebalance for a disruption issue, or clears shocks and posts recovery when Done.
- * A deleted issue (`isDeleted`) has its shocks dropped without any comment. Comments are best-effort:
+ * A deleted issue (`isDeleted`) has its shocks dropped without any comment. A Done or deleted issue
+ * with no tracked shocks only loses its own-shock alert hash, if it has one (handled: false). Comments are best-effort:
  * a failed post adds a short entry to `commentWarnings` (also appended to the logged event's summary)
  * and the state is saved anyway. An alert whose every post failed is logged as an event only with
  * `logFailedAlerts` (the Jira trigger, which has no screen to show the warning on; Sync would log it
@@ -225,7 +263,9 @@ export function buildRecoveryComment(params: {
  * The saved state's size is checked before any comment is posted: a state that would pass the Forge
  * KVS value limit throws a PlantStateTooLargeError (message: `options.action` was not saved …
  * `options.note`) with nothing posted and nothing saved; the `state` object is left changed, so the
- * caller discards it (Sync reloads the saved state). With `dryRun` the call only runs that check (on
+ * caller discards it (Sync reloads the saved state). A Done or deleted issue's recovery that would not
+ * fit in full is saved with its cleared shocks only (no trigger-log event, cooldowns or PO hash) rather
+ * than refused. With `dryRun` the call only runs that check (on
  * the `state` given, which it changes: pass a copy) and neither posts nor saves, e.g. before an issue
  * is created.
  */
@@ -265,6 +305,15 @@ export async function processDisruptionIssue(
     }
 
     if (affectedLineIds.length === 0) {
+      // Nothing tracked to recover, but the issue may still hold its own-shock alert hash: Seed Jira Demo
+      // keeps the hashes of open floor issues whose shocks only the next Sync tracks again. It is dropped
+      // as a recovery drops it, so the issue is alerted again if it is reopened. Removing it only shrinks
+      // the state.
+      const ownHashKey = `issue:${issue.key}`;
+      if (state.lastAlertHashes[ownHashKey] !== undefined) {
+        delete state.lastAlertHashes[ownHashKey];
+        await persist(state, `The LinePulse recovery of ${issue.key}`);
+      }
       return { handled: false, state, commentWarnings, commentedIssueKeys: [] };
     }
 
@@ -305,7 +354,8 @@ export async function processDisruptionIssue(
     });
 
     const commentedKeys: string[] = [];
-    const targetPoIssueKey = state.seeded?.poIssueKey ?? null;
+    // Only the PO issue seeded for this line is told about it (it cites this line's own PO).
+    const targetPoIssueKey = seededPoIssueKeyForLine(state, line.id);
     const recoverySig = `RECOVERED:${buildShockSignature(clearedShocks)}`;
     const nowMs = Date.now();
     const poRecoveryTarget =
@@ -333,16 +383,29 @@ export async function processDisruptionIssue(
     });
 
     delete state.lastAlertHashes[`issue:${issue.key}`];
-    assertFitsAfterPosts(
-      state,
-      buildRecoveryEvent([...(poRecoveryTarget ? [poRecoveryTarget] : []), ...(issue.isDeleted ? [] : [issue.key])]),
-      (target) => {
-        if (poRecoveryTarget) recordPoRecovery(target, poRecoveryTarget);
-        if (!issue.isDeleted) recordCommentCooldown(target, issue.key, recoverySig, nowMs);
-      },
-      options.action ?? `The LinePulse recovery of ${issue.key}`,
-      note
-    );
+    const recoveryAction = options.action ?? `The LinePulse recovery of ${issue.key}`;
+    // A Done or deleted issue is not refused for size (clearing its shocks frees room): when the full
+    // recovery (its trigger-log event, cooldowns and PO hash) would not fit, only the cleared shocks are
+    // saved. Only a state that would still not fit then is refused, before any comment is posted.
+    let clearedShocksOnly = false;
+    try {
+      assertFitsAfterPosts(
+        state,
+        buildRecoveryEvent([...(poRecoveryTarget ? [poRecoveryTarget] : []), ...(issue.isDeleted ? [] : [issue.key])]),
+        (target) => {
+          if (poRecoveryTarget) recordPoRecovery(target, poRecoveryTarget);
+          if (!issue.isDeleted) recordCommentCooldown(target, issue.key, recoverySig, nowMs);
+        },
+        recoveryAction,
+        note
+      );
+    } catch (err) {
+      if (!(err instanceof PlantStateTooLargeError)) {
+        throw err;
+      }
+      assertPlantStateFits(state, recoveryAction, 0, note);
+      clearedShocksOnly = true;
+    }
     if (options.dryRun) {
       return { handled: true, state, commentWarnings, commentedIssueKeys: [] };
     }
@@ -351,18 +414,25 @@ export async function processDisruptionIssue(
       poRecoveryTarget &&
       (await tryPostComment(commentPoster, poRecoveryTarget, recoveryParagraphs, recoveryAdf, commentWarnings))
     ) {
-      recordPoRecovery(state, poRecoveryTarget);
+      if (!clearedShocksOnly) recordPoRecovery(state, poRecoveryTarget);
       commentedKeys.push(poRecoveryTarget);
     }
     if (
       !issue.isDeleted &&
       (await tryPostComment(commentPoster, issue.key, recoveryParagraphs, recoveryAdf, commentWarnings))
     ) {
-      recordCommentCooldown(state, issue.key, recoverySig, nowMs);
+      if (!clearedShocksOnly) recordCommentCooldown(state, issue.key, recoverySig, nowMs);
       commentedKeys.push(issue.key);
     }
 
-    state.recentEvents.unshift(buildRecoveryEvent(commentedKeys));
+    if (clearedShocksOnly) {
+      // Its shocks are no longer tracked, so a repeated Done event or a later Sync finds nothing to post.
+      logWarning(
+        `${recoveryAction} was saved without its trigger-log entry: the LinePulse plant data is close to the Forge storage limit`
+      );
+    } else {
+      state.recentEvents.unshift(buildRecoveryEvent(commentedKeys));
+    }
 
     await savePlantState(state);
     return { handled: true, state, commentWarnings, commentedIssueKeys: commentedKeys };
@@ -437,7 +507,9 @@ export async function processDisruptionIssue(
   const issueHash = computeIssueShockHash(line.id, parsed.shocks);
   const issueShockSignature = buildShockSignature(parsed.shocks);
   const nowMs = Date.now();
-  const targetPoIssueKey = state.seeded?.poIssueKey ?? null;
+  // Only the PO issue seeded for this line is alerted (it cites this line's own PO); a line without one
+  // alerts its own disruption issue only.
+  const targetPoIssueKey = seededPoIssueKeyForLine(state, line.id);
   const poDedupeKey = targetPoIssueKey ? poAlertKey(targetPoIssueKey, line.id) : null;
   const issueDedupeKey = `issue:${issue.key}`;
   const poAlreadyAlerted =
@@ -625,9 +697,59 @@ export async function handleJiraIssueTrigger(event: JiraIssueEventPayload): Prom
       logError(`trigger for ${issueKey}: ${err.message}`);
       return;
     }
-    throw err;
+    // Any other failure (e.g. the rebalance engine throwing on the issue's shocks) does not fail the
+    // trigger without a trace: it goes to the Forge log with its detail, and the trigger log shows a
+    // short warning. Nothing of the failed call is saved, as with Sync, which skips the issue too.
+    logError(`trigger for ${issueKey} could not be processed: ${errorLogDetail(err)}`);
+    await recordTriggerFailure({ key: issueKey, summary, description, labels, isDone }, err);
+    return;
   }
   for (const warning of result.commentWarnings) {
     logWarning(`trigger for ${issueKey}: ${warning}`);
+  }
+}
+
+/**
+ * Adds a "[Not processed]" event with a short warning to the trigger log of the stored state (the
+ * failed call's changes are not saved). It replaces the issue's earlier "[Not processed]" event, so
+ * repeated failing triggers of one issue (edit, assign, transition) keep one row and do not push real
+ * alerts out of the trigger log. A failure to save it is only written to the Forge log.
+ */
+async function recordTriggerFailure(
+  issue: { key: string; summary: string; description?: unknown; labels?: string[]; isDone: boolean },
+  err: unknown
+): Promise<void> {
+  try {
+    const state = await loadPlantState();
+    let lineId = state.activeLineId;
+    try {
+      lineId = parseJiraIssueToShocks(
+        { summary: issue.summary, description: issue.description, labels: issue.labels },
+        state.lines,
+        state.activeLineId
+      ).lineId;
+    } catch {
+      // Keep the active line when the issue cannot be parsed either.
+    }
+    state.recentEvents = state.recentEvents.filter(
+      (e) => !(e.issueKey === issue.key && e.poRiskStatus === NOT_PROCESSED_STATUS)
+    );
+    state.recentEvents.unshift({
+      id: `${Date.now()}-${issue.key}-not-processed`,
+      atIso: new Date().toISOString(),
+      issueKey: issue.key,
+      summary: `[Not processed] ${issue.summary} · Warning: LinePulse could not process this issue (${shortErrorText(err)}); ${
+        issue.isDone
+          ? 'its station hold was not cleared (Sync tries again)'
+          : openIssueNotProcessedOutcome(state, issue.key)
+      }`,
+      lineId,
+      shocksApplied: [],
+      poRiskStatus: NOT_PROCESSED_STATUS,
+      commentedIssueKeys: [],
+    });
+    await savePlantState(state);
+  } catch (logErr) {
+    logError(`trigger for ${issue.key}: the failure could not be added to the trigger log: ${shortErrorText(logErr)}`);
   }
 }

@@ -2,13 +2,13 @@
 
 ![Atlassian Forge](https://img.shields.io/badge/Atlassian_Forge-nodejs24.x-0052CC?logo=atlassian&logoColor=white)
 ![Runs on Atlassian](https://img.shields.io/badge/Runs_on_Atlassian-100%25_Zero_Egress-00875A)
-![Tests](https://img.shields.io/badge/Vitest-171%2F171_Passing-36B37E?logo=vitest&logoColor=white)
+![Tests](https://img.shields.io/badge/Vitest-233%2F233_Passing-36B37E?logo=vitest&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-Strict_Checked-3178C6?logo=typescript&logoColor=white)
 ![Category](https://img.shields.io/badge/Codegeist_2026-Specialized_Industries-2684FF)
 
 **When a sewing machine breaks or operators call in absent, LinePulse reads the Jira ticket and, in seconds, tells the line supervisor exactly who to move where, so the line keeps sewing and the export order still ships on time.**
 
-[**Install on Jira Cloud →**](#install-on-your-jira-cloud-site-public-production-link) · [**Watch the 4:28 demo →**](https://www.youtube.com/watch?v=RnccvztGWpw) · [**Verify every claim (`CLAIMS.md`) →**](CLAIMS.md) · [**428-scenario benchmark →**](benchmarks/RESULTS.md)
+[**Judges start here →**](JUDGES.md) · [**Install on Jira Cloud →**](#install-on-your-jira-cloud-site-public-production-link) · [**Watch the 4:28 demo →**](https://www.youtube.com/watch?v=RnccvztGWpw) · [**Verify every claim (`CLAIMS.md`) →**](CLAIMS.md) · [**428-scenario benchmark →**](benchmarks/RESULTS.md)
 
 ![LinePulse — Apparel Execution Twin Overview](docs/linepulse-hero.svg)
 
@@ -34,18 +34,20 @@ On the demo line: **0 pcs/h (raw shock) → 59.4 (machine swap) → 89.0 (superv
 
 It runs entirely on Atlassian Forge with zero external servers: Jira triggers, an issue panel, a full-page app, a Rovo agent, a Rovo MCP server and a reusable skill. **Rovo is optional**: everything above works on any Jira Cloud site.
 
-**Also included:** shop-floor Andon calls to the Mechanic and the Trim & Needle stores (routed with that department's response SLA, lost minutes beyond the SLA attributed in the ticket to that department as off-standard delay, and the station held until the ticket is Done while LinePulse rebalances), a printable A4 line-balancing sheet, QR stickers for machines, a custom style importer (paste your own operation list), an operator skill matrix, and shift handover pay sheets in 7 currencies.
+**Also included:** shop-floor Andon calls (help calls from the line) to the Mechanic and the Trim & Needle stores (routed with that department's response SLA, lost minutes beyond the SLA attributed in the ticket to that department as off-standard delay, and the station held until the ticket is Done while LinePulse rebalances), a printable A4 line-balancing sheet, QR stickers for machines, a custom style importer (paste your own operation list), an operator skill matrix, and shift handover pay sheets in 7 currencies.
 
 - **Category:** Apps for Specialized Industries *(apparel & garment manufacturing)*
 - **Bonus prizes:** Best Agents (`rovo:agent` + `action` + `rovo:skill`) · Best app with Atlassian MCP (`rovo:mcp`)
 - **Marketplace compliance & support:** [Privacy & Security (`PRIVACY.md`)](PRIVACY.md) · [Support & SLA (`SUPPORT.md`)](SUPPORT.md) · [Terms / EULA (`TERMS.md`)](TERMS.md)
 
-> **Why Jira and not a factory Andon system?** In export garment plants, existing Andon systems call the **Mechanic** or the **Trim / Needle Room** (broken needles, thread cones, elastic) and charge the lost minutes to that department *after* production is lost, without rebalancing the line while it waits. **LinePulse + Jira** keeps that routing and delay attribution (`dept-mechanic`, `dept-stores`, `dept-qc`) and adds an instant rebalance (`MACHINE_SWAP` + `Couple O:P`), so pieces keep flowing while the support team responds.
+> **Why Jira and not a factory Andon system?** In export garment plants, existing Andon systems call the **Mechanic** or the **Trim / Needle Room** (broken needles, thread cones, elastic) and charge the lost minutes to that department *after* production is lost, without rebalancing the line while it waits. **LinePulse + Jira** keeps that routing and delay attribution (`dept-mechanic`, `dept-stores`, `dept-qc`) and adds an instant rebalance (`MACHINE_SWAP` + `Couple O:P`, where one operator splits time across two or three operations), so pieces keep flowing while the support team responds.
 
 ### Shop-Floor Practitioner Feedback
 
 > *"Reviewing the printable GSD floor sheet and U-shaped machine layout, about 80% of the line-balancing workflow already matches how we run an export sewing floor—with the remaining 20% simply coming down to plugging in each physical garment's exact factory time-study SMVs. On our floor, machine breakdowns and needle or thread shortages alert Mechanics or Stores and log off-standard delay to that department; pairing that same delay attribution with an instant rebalance plan while waiting is genuinely practical."*
 > — **Production Engineer, Export Apparel Manufacturing Plant, Sri Lanka**
+
+*GSD (General Sewing Data) is a standard method garment factories use to time each sewing step. An SMV (standard minute value) is the time one step should take, in minutes.*
 
 ---
 
@@ -72,6 +74,8 @@ Every number in this table is deterministically reproduced by `npm test` ([`test
 | **`GSD-BRA-01`** — Classic Cup Bra *(Real GSD)* | `16` Mo · `14` SQ (`6.936` SMV) | `0.0` | `0.0` | `66.6` | **`103.3 pcs/h`** | **`+55%`** | `37.6%` → `8.0%` |
 | **`GSD-BRIEF-01`** — Seamless Brief *(Real GSD)* | **`8` Mo → `11` SQ** (`3.002` SMV) | `0.0` | `0.0` | `0.0` | **`118.9 pcs/h`** | **Only `Couple O:P` restarts the line** | `92.0%` → `6.4%` |
 | **`GSD-BODY-01`** — Bodysuit Bra *(Real GSD)* | `16` Mo · `16` SQ (`8.691` SMV) | `0.0` | `0.0` | `67.1` | **`88.6 pcs/h`** | **`+32%`** | `29.0%` → `10.7%` |
+
+`Mo` = operators on the line, `SQ` = sewing operations (steps). The `SMV` shown is the total for one garment.
 
 **Stress check:** across all **428 single- and two-operator absence scenarios** on the four lines, LinePulse never recommends a plan that simulates worse than the supervisor rule. The supervisor rule stalls at `0 pcs/h` in **146** of them (sub-unity lines or sole-skill gaps that whole-operator moves cannot cover), and where it does run, the median LinePulse gain is **+39%** (`Line A`), **+55%** (`GSD-BRA-01`) and **+49%** (`GSD-BODY-01`). LinePulse keeps 130 of the 146 stalled lines running; in the other 16 both stall. Reproduce all 428 with `npm run benchmark` ([`benchmarks/stressBenchmark.test.ts`](benchmarks/stressBenchmark.test.ts), full table and method in [`benchmarks/RESULTS.md`](benchmarks/RESULTS.md)); the single-absence subset also runs in `npm test` ([`tests/domain/supervisorBaseline.test.ts`](tests/domain/supervisorBaseline.test.ts)).
 
@@ -146,7 +150,7 @@ flowchart LR
 - `skills/line-balancing/SKILL.md` — Domain skill specification for GSD apparel operations, `Couple O:P` job-sharing & balancing constraints
 - `static/hello-world/src/` — React Custom UI (`App.jsx`, `ULineLayout.jsx`, `FloorSheetDialog.jsx`, `FloorCallDialog.jsx`, `qrSvg.js`, `OperatorMatrixTab.jsx`, `CustomStyleDialog.jsx`, `DagFlowGraph.jsx`, `HandoverTab.jsx`, `IssuePanelView.jsx`, `GlossaryDialog.jsx`)
 - `benchmarks/` — the 428-scenario absence stress benchmark (`npm run benchmark`) and its [`RESULTS.md`](benchmarks/RESULTS.md)
-- `tests/` — **171 Vitest specs across 18 suites** verifying DAG simulation, the supervisor rule-of-thumb baseline, sub-unity `Couple O:P` rescue, shared-machine time-slicing, custom 8-column GSD parsing, native Jira ADF v1 tables/lozenges, Andon department SLA attribution (`Mechanic` & `Trim Stores / Needle Room`), zero-egress ISO QR encoding, shock parsing, and Rovo actions
+- `tests/` — **233 Vitest specs across 25 suites** verifying DAG simulation, the supervisor rule-of-thumb baseline, sub-unity `Couple O:P` rescue, shared-machine time-slicing, custom 8-column GSD parsing, native Jira ADF v1 tables/lozenges, Andon department SLA attribution (`Mechanic` & `Trim Stores / Needle Room`), zero-egress ISO QR encoding, shock parsing, and Rovo actions
 
 ---
 
@@ -159,10 +163,13 @@ LinePulse ships with **three anonymized real export intimate-apparel GSD (Genera
 ## Local Development & Verification
 
 ```bash
+# Install dependencies (root and Custom UI)
+npm ci && npm --prefix static/hello-world ci
+
 # Build Custom UI static bundle
 npm --prefix static/hello-world run build
 
-# Run automated test suite (171 Vitest specs)
+# Run automated test suite (233 Vitest specs; the 11 UI render specs are skipped if the Custom UI dependencies are not installed)
 npm test
 
 # Reproduce the 428-scenario stress benchmark (~30s)
