@@ -1,4 +1,5 @@
 import { kvs } from '@forge/kvs';
+import { stableStringify } from './stableJson';
 import {
   DEMO_PO,
   LINE_A,
@@ -254,8 +255,9 @@ export interface AssignmentBaseline {
 /** A plant-state line with its compact pre-rebalance baseline (`assignmentBaseline`). */
 type LineWithBaseline = ProductionLine & { assignmentBaseline?: AssignmentBaseline };
 
-function fingerprintAssignments(assignments: Assignment[]): string {
-  const payload = JSON.stringify(assignments);
+/** The compact baseline's check of the stations it was stored against (key order does not count). */
+function fingerprintAssignments(assignments: Assignment[], stringify: (v: unknown) => string = stableStringify): string {
+  const payload = stringify(assignments);
   let hash = 2166136261;
   for (let i = 0; i < payload.length; i++) {
     hash ^= payload.charCodeAt(i);
@@ -279,7 +281,12 @@ export function getBaselineAssignments(line: ProductionLine): Assignment[] | und
     return line.baselineAssignments.map((a) => ({ ...a }));
   }
   const compact = (line as LineWithBaseline).assignmentBaseline;
-  if (!compact || compact.of !== fingerprintAssignments(line.assignments)) {
+  // A baseline stored before the check ignored key order still counts while the keys keep their order.
+  if (
+    !compact ||
+    (compact.of !== fingerprintAssignments(line.assignments) &&
+      compact.of !== fingerprintAssignments(line.assignments, (v) => JSON.stringify(v)))
+  ) {
     return undefined;
   }
   const restored: Assignment[] = [];
@@ -302,14 +309,14 @@ export function setBaselineAssignments(line: ProductionLine, baseline: Assignmen
   delete line.baselineAssignments;
   const indexByAssignment = new Map<string, number>();
   line.assignments.forEach((a, i) => {
-    const k = JSON.stringify(a);
+    const k = stableStringify(a);
     if (!indexByAssignment.has(k)) {
       indexByAssignment.set(k, i);
     }
   });
   (line as LineWithBaseline).assignmentBaseline = {
     of: fingerprintAssignments(line.assignments),
-    rows: baseline.map((a) => indexByAssignment.get(JSON.stringify(a)) ?? { ...a }),
+    rows: baseline.map((a) => indexByAssignment.get(stableStringify(a)) ?? { ...a }),
   };
 }
 

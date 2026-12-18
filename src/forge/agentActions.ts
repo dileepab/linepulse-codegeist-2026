@@ -17,6 +17,7 @@ import { buildRiskAlertComment, computeIssueShockHash, isIssueTracked, processDi
 import { getJiraIssue, isIssueStatusDone, logJiraFailure, postIssueComment, tryPostComment } from './jiraContext';
 import { buildHandoverAdf, buildRebalanceAppliedAdf, buildRiskAlertAdf } from './richAdf';
 import { computeAlertHash, parseJiraIssueToShocks } from './shockParser';
+import { stableStringify } from './stableJson';
 import {
   assertPlantStateFits,
   assertValidCutoffDate,
@@ -249,8 +250,8 @@ export async function trackOpenIssueShocks(
   if (!bucket) {
     return undefined;
   }
-  const tracked = new Set((bucket[issue.key] ?? []).map((s) => JSON.stringify(s)));
-  if (parsed.shocks.every((s) => tracked.has(JSON.stringify(s)))) {
+  const tracked = new Set((bucket[issue.key] ?? []).map((s) => stableStringify(s)));
+  if (parsed.shocks.every((s) => tracked.has(stableStringify(s)))) {
     return undefined;
   }
   // An issue is tracked on one line only (as the trigger does).

@@ -1,4 +1,5 @@
 import type { ProductionLine, ProductionOrder, ShockEvent } from '../domain';
+import { stableStringify } from './stableJson';
 
 export type DisruptionDepartmentCode =
   | 'MECHANIC'
@@ -466,7 +467,8 @@ export function computeAlertHash(
   const canonicalShocks = [...shocks].sort((a, b) =>
     canonicalShockSortKey(a).localeCompare(canonicalShockSortKey(b))
   );
-  const payload = JSON.stringify({
+  // Key order does not count: a PO or station loaded back from Forge KVS hashes as it did when saved.
+  const payload = stableStringify({
     lineId: line.id,
     assignments: line.assignments,
     shocks: canonicalShocks,

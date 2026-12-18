@@ -21,6 +21,7 @@ import {
 } from './jiraContext';
 import { buildRecoveryAdf, buildRiskAlertAdf } from './richAdf';
 import { computeAlertHash, parseJiraIssueToShocks, type DepartmentAttribution } from './shockParser';
+import { stableStringify } from './stableJson';
 import {
   PlantStateTooLargeError,
   assertPlantStateFits,
@@ -113,7 +114,7 @@ export function formatShockList(shocks: ShockEvent[]): string {
  */
 export function computeIssueShockHash(lineId: string, shocks: ShockEvent[]): string {
   const canonical = [...shocks].sort((a, b) => shockKey(a).localeCompare(shockKey(b)));
-  const payload = JSON.stringify({ lineId, shocks: canonical });
+  const payload = stableStringify({ lineId, shocks: canonical });
   let hash = 2166136261;
   for (let i = 0; i < payload.length; i++) {
     hash ^= payload.charCodeAt(i);

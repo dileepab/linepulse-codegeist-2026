@@ -2,7 +2,7 @@
 
 ![Atlassian Forge](https://img.shields.io/badge/Atlassian_Forge-nodejs24.x-0052CC?logo=atlassian&logoColor=white)
 ![Runs on Atlassian](https://img.shields.io/badge/Runs_on_Atlassian-100%25_Zero_Egress-00875A)
-![Tests](https://img.shields.io/badge/Vitest-268%2F268_Passing-36B37E?logo=vitest&logoColor=white)
+![Tests](https://img.shields.io/badge/Vitest-271%2F271_Passing-36B37E?logo=vitest&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-Strict_Checked-3178C6?logo=typescript&logoColor=white)
 ![Category](https://img.shields.io/badge/Codegeist_2026-Specialized_Industries-2684FF)
 
@@ -150,7 +150,7 @@ flowchart LR
 - `skills/line-balancing/SKILL.md` — Domain skill specification for GSD apparel operations, `Couple O:P` job-sharing & balancing constraints
 - `static/hello-world/src/` — React Custom UI (`App.jsx`, `ULineLayout.jsx`, `FloorSheetDialog.jsx`, `FloorCallDialog.jsx`, `qrSvg.js`, `OperatorMatrixTab.jsx`, `CustomStyleDialog.jsx`, `DagFlowGraph.jsx`, `HandoverTab.jsx`, `IssuePanelView.jsx`, `GlossaryDialog.jsx`)
 - `benchmarks/` — the 428-scenario absence stress benchmark (`npm run benchmark`) and its [`RESULTS.md`](benchmarks/RESULTS.md)
-- `tests/` — **268 Vitest specs across 27 suites** verifying DAG simulation, the supervisor rule-of-thumb baseline, sub-unity `Couple O:P` rescue, shared-machine time-slicing, custom 8-column GSD parsing, native Jira ADF v1 tables/lozenges, Andon department SLA attribution (`Mechanic` & `Trim Stores / Needle Room`), zero-egress ISO QR encoding, shock parsing, and Rovo actions
+- `tests/` — **271 Vitest specs across 28 suites** verifying DAG simulation, the supervisor rule-of-thumb baseline, sub-unity `Couple O:P` rescue, shared-machine time-slicing, custom 8-column GSD parsing, native Jira ADF v1 tables/lozenges, Andon department SLA attribution (`Mechanic` & `Trim Stores / Needle Room`), zero-egress ISO QR encoding, shock parsing, and Rovo actions
 
 ---
 
@@ -169,7 +169,7 @@ npm ci && npm --prefix static/hello-world ci
 # Build Custom UI static bundle
 npm --prefix static/hello-world run build
 
-# Run automated test suite (268 Vitest specs; the 22 UI render specs are skipped if the Custom UI dependencies are not installed)
+# Run automated test suite (271 Vitest specs; the 22 UI render specs are skipped if the Custom UI dependencies are not installed)
 npm test
 
 # Reproduce the 428-scenario stress benchmark (~30s)

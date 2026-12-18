@@ -10,7 +10,7 @@ Every technical, architectural, and industrial-engineering claim made on our Dev
 git clone https://github.com/dileepab/linepulse-codegeist-2026.git
 cd linepulse-codegeist-2026
 npm ci && npm --prefix static/hello-world ci
-npm test          # Runs 268/268 Vitest specs across 27 suites (~15s; without the second install, the 22 UI render specs are skipped)
+npm test          # Runs 271/271 Vitest specs across 28 suites (~15s; without the second install, the 22 UI render specs are skipped)
 npm run typecheck # Strict TypeScript verification (0 errors)
 npm run benchmark # 428-scenario absence stress benchmark (~30s), see benchmarks/RESULTS.md
 ```
