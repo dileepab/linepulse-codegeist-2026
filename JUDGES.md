@@ -40,6 +40,7 @@ Continue on the same site. **Apply Rebalance** in 5-minute step 5 saved the plan
    - **You see:** Line Output `0.0 → 99.0 pcs/h` (naive swap `59.4`, supervisor rule `89.0` under it), the wait and PO cutoff cards, and a **Recommended Floor Rebalance** list of moves.
 3. Rovo Chat (only on sites with Rovo): open **Rovo Chat**, pick the **LinePulse** agent and ask `Will PO-2041 make its vessel cutoff?` (one of the agent's conversation starters).
    - **You see:** an answer built from the **Check PO Vessel Cutoff & Line Status** action (`linepulse-get-po-status`): pcs/h for each tier and the PO status. The model does not compute these numbers.
+   - No Rovo on your site? [`docs/agent-sessions`](docs/agent-sessions/README.md) has a recording of this question and its answer.
 4. MCP: open [`manifest.yml`](manifest.yml) and find `rovo:mcp`.
    - **You see:** the app's MCP server, **LinePulse Apparel MCP** (`linepulse-mcp`), lists the same five actions as the Rovo agent. Each one runs the same handler in [`src/forge/agentActions.ts`](src/forge/agentActions.ts), so an MCP client that calls `linepulse-get-po-status` gets the same numbers as Rovo Chat for the same line state. This guide does not yet cover connecting an outside MCP client.
 5. In LinePulse, click the **GSD-BRA-01** preset (an anonymized real bra line), then **Test Sample Disruption**.

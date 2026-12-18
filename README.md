@@ -103,6 +103,7 @@ Every number in this table is deterministically reproduced by `npm test` ([`test
 7. **Rovo Chat (`rovo:agent` + `rovo:mcp` + `rovo:skill`):** Open **Rovo Chat**, select the **LinePulse** agent, and prompt:
    - `"Simulate M-OL-02 down and op-09 absent on Line A"`
    - `"Will PO-2041 make its vessel cutoff?"`
+   - A recording of that second question, with the answer's numbers, is in [`docs/agent-sessions`](docs/agent-sessions/README.md).
 
 ---
 
@@ -141,6 +142,7 @@ flowchart LR
 - **Rovo Agent, Actions, MCP & Skill Integration:**
   - `manifest.yml` declares `rovo:agent` (`linepulse-agent`), `rovo:mcp` (`linepulse-mcp`), `rovo:skill` (`skills/line-balancing/SKILL.md`), `jira:issuePanel` (`linepulse-issue-panel`), `jira:globalPage`, `jira:projectPage`, and `global:fullPage`.
   - Five shared Forge `action` handlers in `src/forge/agentActions.ts` power both Rovo Chat and external MCP clients.
+  - A recorded Rovo Chat session (GIF and transcript) is in [`docs/agent-sessions`](docs/agent-sessions/README.md).
   - **Jira UI Assignee Dropdown Note:** Pure Forge app accounts (`accountType: "app"`) appear in Jira's `/rest/api/3/user/assignable/search` API, while Jira's standard UI Assignee dropdown filters out app-type accounts (`rovo:agentConnector` requires an external remote HTTP A2A endpoint, which would break zero-egress *Runs on Atlassian*). LinePulse preserves full *Runs on Atlassian* compliance via Jira issue event triggers (`avi:jira:created:issue` / `avi:jira:updated:issue`, which also fires on assignment), inline `jira:issuePanel`, Rovo Chat, and MCP.
 
 ### Repository Structure
